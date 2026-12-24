@@ -158,4 +158,85 @@ class ScoreCalculatorTest {
         assertEquals(1, dec23Analytics.summary.inProgress)
         assertEquals(true, dec23Analytics.trendPoints.last().isCurrent)
     }
+
+    @Test
+    fun incrementalTaskCountsCompleteOnlyAtTargetCount() {
+        val water = dailyTask(1L, LocalDate.of(2026, 12, 20)).copy(
+            title = "Drink 8 glasses of water",
+            targetCount = 8,
+        )
+        val now = ZonedDateTime.of(LocalDate.of(2026, 12, 23), LocalTime.of(10, 0), zone)
+
+        val partial = completion(1L, LocalDate.of(2026, 12, 23)).copy(progressCount = 5)
+        val activePartial = ScoreCalculator.buildActiveTaskItems(
+            tasks = listOf(water),
+            completions = listOf(partial),
+            now = now,
+        ).single()
+        assertEquals(5, activePartial.progressCount)
+        assertEquals(8, activePartial.targetCount)
+        assertEquals(false, activePartial.isCompleted)
+
+        val dailyPartial = ScoreCalculator.computeDailyAnalytics(
+            tasks = listOf(water),
+            completions = listOf(partial),
+            date = LocalDate.of(2026, 12, 23),
+            zoneId = zone,
+            now = now,
+        )
+        assertEquals(0, dailyPartial.summary.completed)
+        assertEquals(1, dailyPartial.summary.inProgress)
+        assertEquals(5, dailyPartial.taskBreakdowns.single().progressCount)
+
+        val full = partial.copy(progressCount = 8)
+        val activeFull = ScoreCalculator.buildActiveTaskItems(
+            tasks = listOf(water),
+            completions = listOf(full),
+            now = now,
+        ).single()
+        assertEquals(true, activeFull.isCompleted)
+    }
+
+    @Test
+    fun weeklyAndMonthlyBreakdownsIncludeSubPeriods() {
+        val task = dailyTask(1L, LocalDate.of(2026, 12, 1))
+        val now = ZonedDateTime.of(LocalDate.of(2026, 12, 23), LocalTime.of(10, 0), zone)
+        val completions = listOf(
+            completion(1L, LocalDate.of(2026, 12, 21)),
+            completion(1L, LocalDate.of(2026, 12, 22)),
+        )
+
+        // Week of Mon Dec 21..Sun Dec 27
+        val weekly = ScoreCalculator.computeWeeklyAnalytics(
+            tasks = listOf(task),
+            completions = completions,
+            weekStart = LocalDate.of(2026, 12, 21),
+            zoneId = zone,
+            now = now,
+        )
+        val weeklyDays = weekly.taskBreakdowns.single().subPeriods
+        assertEquals(7, weeklyDays.size)
+        assertEquals(1, weeklyDays[0].completed) // Mon Dec 21
+        assertEquals(1, weeklyDays[1].completed) // Tue Dec 22
+        assertEquals(0, weeklyDays[2].completed) // Wed Dec 23 (today, open)
+        assertEquals(true, weeklyDays[2].isCurrent)
+        assertEquals(true, weeklyDays[3].isFuture) // Thu Dec 24
+
+        // Monthly Dec 2026
+        val monthly = ScoreCalculator.computeMonthlyAnalytics(
+            tasks = listOf(task),
+            completions = completions,
+            yearMonth = YearMonth.of(2026, 12),
+            zoneId = zone,
+            now = now,
+        )
+        val monthlyWeeks = monthly.taskBreakdowns.single().subPeriods
+        assertEquals(5, monthlyWeeks.size)
+        // Week containing Dec 21 (Mon) is week index 3 (Dec 1-6, 7-13, 14-20, 21-27, 28-31)
+        val currentWeek = monthlyWeeks[3]
+        assertEquals(LocalDate.of(2026, 12, 21), currentWeek.targetDate)
+        assertEquals(true, currentWeek.isCurrent)
+        assertEquals(2, currentWeek.completed)
+        assertEquals(true, monthlyWeeks[4].isFuture)
+    }
 }

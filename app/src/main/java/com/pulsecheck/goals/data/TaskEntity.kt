@@ -22,15 +22,22 @@ data class TaskEntity(
     val monthlyResetDay: Int = 1,
     /** ARGB accent color stored as Long (e.g., 0xFF0F766E). */
     val colorHex: Long = DEFAULT_ACCENT_COLOR,
+    /** Number of increments required to complete a cycle (1 = standard check-off). */
+    val targetCount: Int = DEFAULT_TARGET_COUNT,
     val isPaused: Boolean = false,
     val sortOrder: Int = 0,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
 ) {
+    val isIncremental: Boolean
+        get() = targetCount > 1
+
     companion object {
         const val ALL_DAYS_MASK: Int = 0b1111111
         const val DEFAULT_ACCENT_COLOR: Long = 0xFF0F766E
         const val DEFAULT_RESET_HOUR: Int = 4
         const val DEFAULT_RESET_MINUTE: Int = 0
+        const val DEFAULT_TARGET_COUNT: Int = 1
+        const val MAX_TARGET_COUNT: Int = 999
 
         val ACCENT_COLORS: List<Long> = listOf(
             0xFF0F766E, // Teal

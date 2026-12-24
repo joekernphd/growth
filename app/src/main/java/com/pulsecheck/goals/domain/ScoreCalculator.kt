@@ -18,6 +18,34 @@ object ScoreCalculator {
     private val shortDayFmt = DateTimeFormatter.ofPattern("EEE")
     private val monthShortFmt = DateTimeFormatter.ofPattern("MMM")
     private val weekLabelFmt = DateTimeFormatter.ofPattern("M/d")
+    private val dayNumFmt = DateTimeFormatter.ofPattern("d")
+
+    private fun buildProgressMap(completions: List<TaskCompletionEntity>): Map<Pair<Long, String>, Int> {
+        return completions.associate { (it.taskId to it.periodKey) to it.progressCount.coerceAtLeast(0) }
+    }
+
+    private fun isWindowCompleted(
+        task: TaskEntity,
+        windowKey: String,
+        progressMap: Map<Pair<Long, String>, Int>,
+    ): Boolean {
+        val target = task.targetCount.coerceAtLeast(1)
+        return (progressMap[task.id to windowKey] ?: 0) >= target
+    }
+
+    private fun buildCompletedKeys(
+        tasks: List<TaskEntity>,
+        progressMap: Map<Pair<Long, String>, Int>,
+    ): Set<Pair<Long, String>> {
+        val targetByTaskId = tasks.associate { it.id to it.targetCount.coerceAtLeast(1) }
+        return progressMap.entries
+            .filter { (key, count) ->
+                val target = targetByTaskId[key.first] ?: 1
+                count >= target
+            }
+            .map { it.key }
+            .toSet()
+    }
 
     /**
      * Builds the list of currently active widget/app tasks for [now], ordered with
@@ -28,10 +56,13 @@ object ScoreCalculator {
         completions: List<TaskCompletionEntity>,
         now: ZonedDateTime,
     ): List<ActiveTaskItem> {
-        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        val progressMap = buildProgressMap(completions)
+        val completionIndex = buildCompletedKeys(tasks, progressMap)
         return tasks.mapNotNull { task ->
             val window = ScheduleEngine.currentPeriodFor(task, now) ?: return@mapNotNull null
-            val isCompleted = (task.id to window.key) in completionIndex
+            val target = task.targetCount.coerceAtLeast(1)
+            val progress = (progressMap[task.id to window.key] ?: 0).coerceIn(0, target)
+            val isCompleted = progress >= target
             val streak = computeStreaks(task, completionIndex, now.zone, now).first
             ActiveTaskItem(
                 task = task,
@@ -40,6 +71,8 @@ object ScoreCalculator {
                 currentStreak = streak,
                 scheduleSummary = ScheduleEngine.formatScheduleSummary(task),
                 resetCountdown = ScheduleEngine.formatResetCountdown(window, now),
+                progressCount = progress,
+                targetCount = target,
             )
         }.sortedWith(
             compareBy<ActiveTaskItem> { it.isCompleted }
@@ -73,7 +106,8 @@ object ScoreCalculator {
         zoneId: ZoneId,
         now: ZonedDateTime,
     ): ScoreSummary {
-        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        val progressMap = buildProgressMap(completions)
+        val completionIndex = buildCompletedKeys(tasks, progressMap)
         return computeRangeSummary(tasks, completionIndex, date, date, zoneId, now)
     }
 
@@ -85,14 +119,18 @@ object ScoreCalculator {
         now: ZonedDateTime,
         today: LocalDate = ScheduleEngine.effectiveToday(tasks, now),
     ): PeriodAnalytics {
-        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        val progressMap = buildProgressMap(completions)
+        val completionIndex = buildCompletedKeys(tasks, progressMap)
         val summaryAndBreakdowns = computeRange(
             tasks = tasks,
             completionIndex = completionIndex,
+            progressMap = progressMap,
             fromInclusive = date,
             toInclusive = date,
             zoneId = zoneId,
             now = now,
+            today = today,
+            subPeriodMode = SubPeriodMode.NONE,
         )
         val locale = Locale.getDefault()
         val trend = (6 downTo 0).map { daysAgo ->
@@ -119,17 +157,21 @@ object ScoreCalculator {
     ): PeriodAnalytics {
         val monday = weekStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val sunday = monday.plusDays(6)
-        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        val progressMap = buildProgressMap(completions)
+        val completionIndex = buildCompletedKeys(tasks, progressMap)
         val currentMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val locale = Locale.getDefault()
 
         val result = computeRange(
             tasks = tasks,
             completionIndex = completionIndex,
+            progressMap = progressMap,
             fromInclusive = monday,
             toInclusive = sunday,
             zoneId = zoneId,
             now = now,
+            today = today,
+            subPeriodMode = SubPeriodMode.DAILY_IN_WEEK,
         )
         val trend = (7 downTo 0).map { weeksAgo ->
             val ws = monday.minusWeeks(weeksAgo.toLong())
@@ -156,17 +198,21 @@ object ScoreCalculator {
     ): PeriodAnalytics {
         val from = yearMonth.atDay(1)
         val to = yearMonth.atEndOfMonth()
-        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        val progressMap = buildProgressMap(completions)
+        val completionIndex = buildCompletedKeys(tasks, progressMap)
         val currentYm = YearMonth.from(today)
         val locale = Locale.getDefault()
 
         val result = computeRange(
             tasks = tasks,
             completionIndex = completionIndex,
+            progressMap = progressMap,
             fromInclusive = from,
             toInclusive = to,
             zoneId = zoneId,
             now = now,
+            today = today,
+            subPeriodMode = SubPeriodMode.WEEKLY_IN_MONTH,
         )
         val trend = (5 downTo 0).map { monthsAgo ->
             val ym = yearMonth.minusMonths(monthsAgo.toLong())
@@ -272,13 +318,142 @@ object ScoreCalculator {
         )
     }
 
-    private fun computeRange(
-        tasks: List<TaskEntity>,
+    private enum class SubPeriodMode {
+        NONE,
+        DAILY_IN_WEEK,
+        WEEKLY_IN_MONTH,
+    }
+
+    private fun buildDailySubPeriods(
+        task: TaskEntity,
+        completionIndex: Set<Pair<Long, String>>,
+        progressMap: Map<Pair<Long, String>, Int>,
+        fromInclusive: LocalDate,
+        toInclusive: LocalDate,
+        zoneId: ZoneId,
+        now: ZonedDateTime,
+        today: LocalDate,
+    ): List<SubPeriodStatus> {
+        val locale = Locale.getDefault()
+        val dayFmt = shortDayFmt.withLocale(locale)
+        val numFmt = dayNumFmt.withLocale(locale)
+        val target = task.targetCount.coerceAtLeast(1)
+        val list = mutableListOf<SubPeriodStatus>()
+        var date = fromInclusive
+        while (!date.isAfter(toInclusive)) {
+            val isFuture = date.isAfter(today)
+            val windows = if (isFuture) {
+                emptyList()
+            } else {
+                ScheduleEngine.periodsInRange(task, date, date, zoneId, now)
+            }
+            var completed = 0
+            var missed = 0
+            var progress = 0
+            for (w in windows) {
+                val p = (progressMap[task.id to w.key] ?: 0).coerceIn(0, target)
+                if (p > progress) progress = p
+                when {
+                    (task.id to w.key) in completionIndex -> completed += 1
+                    w.hasEndedAt(now) -> missed += 1
+                }
+            }
+            val scheduled = windows.size
+            val pct = if (scheduled == 0) null else ((completed.toFloat() / scheduled) * 100f).roundToInt()
+            list.add(
+                SubPeriodStatus(
+                    key = "day:$date",
+                    label = date.format(dayFmt),
+                    subLabel = date.format(numFmt),
+                    targetDate = date,
+                    completed = completed,
+                    scheduled = scheduled,
+                    missed = missed,
+                    percentage = pct,
+                    isFuture = isFuture,
+                    isCurrent = date == today,
+                    progressCount = progress,
+                    targetCount = target,
+                ),
+            )
+            date = date.plusDays(1)
+        }
+        return list
+    }
+
+    private fun buildWeeklySubPeriods(
+        task: TaskEntity,
         completionIndex: Set<Pair<Long, String>>,
         fromInclusive: LocalDate,
         toInclusive: LocalDate,
         zoneId: ZoneId,
         now: ZonedDateTime,
+        today: LocalDate,
+    ): List<SubPeriodStatus> {
+        val locale = Locale.getDefault()
+        val rangeFmt = weekLabelFmt.withLocale(locale)
+        val currentMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val list = mutableListOf<SubPeriodStatus>()
+        var chunkStart = fromInclusive
+        while (!chunkStart.isAfter(toInclusive)) {
+            val monday = chunkStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val sunday = monday.plusDays(6)
+            val chunkEnd = if (sunday.isAfter(toInclusive)) toInclusive else sunday
+            val isFuture = chunkStart.isAfter(today)
+            val windows = if (isFuture) {
+                emptyList()
+            } else {
+                ScheduleEngine.periodsInRange(task, chunkStart, chunkEnd, zoneId, now)
+            }
+            var completed = 0
+            var missed = 0
+            for (w in windows) {
+                when {
+                    (task.id to w.key) in completionIndex -> completed += 1
+                    w.hasEndedAt(now) -> missed += 1
+                }
+            }
+            val scheduled = windows.size
+            val pct = if (scheduled == 0) null else ((completed.toFloat() / scheduled) * 100f).roundToInt()
+            val label = if (chunkStart == chunkEnd) {
+                chunkStart.format(rangeFmt)
+            } else {
+                "${chunkStart.format(rangeFmt)} – ${chunkEnd.format(rangeFmt)}"
+            }
+            val subLabel = when {
+                isFuture -> "Upcoming"
+                scheduled == 0 -> "None scheduled"
+                else -> "$completed/$scheduled · ${pct ?: 0}%"
+            }
+            list.add(
+                SubPeriodStatus(
+                    key = "week:$monday",
+                    label = label,
+                    subLabel = subLabel,
+                    targetDate = monday,
+                    completed = completed,
+                    scheduled = scheduled,
+                    missed = missed,
+                    percentage = pct,
+                    isFuture = isFuture,
+                    isCurrent = monday == currentMonday,
+                ),
+            )
+            chunkStart = sunday.plusDays(1)
+        }
+        return list
+    }
+
+    private fun computeRange(
+        tasks: List<TaskEntity>,
+        completionIndex: Set<Pair<Long, String>>,
+        progressMap: Map<Pair<Long, String>, Int>,
+        fromInclusive: LocalDate,
+        toInclusive: LocalDate,
+        zoneId: ZoneId,
+        now: ZonedDateTime,
+        today: LocalDate,
+        subPeriodMode: SubPeriodMode,
     ): PeriodAnalytics {
         var totalCompleted = 0
         var totalScheduled = 0
@@ -293,6 +468,7 @@ object ScoreCalculator {
             val windows = ScheduleEngine.periodsInRange(task, fromInclusive, toInclusive, zoneId, now)
             if (windows.isEmpty()) continue
 
+            val target = task.targetCount.coerceAtLeast(1)
             var completed = 0
             var missed = 0
             var inProgress = 0
@@ -326,7 +502,36 @@ object ScoreCalculator {
             val isCompletedNow = currentWindow != null && (task.id to currentWindow.key) in completionIndex
 
             val singleWindow = windows.singleOrNull()
+            val singleProgress = if (singleWindow != null) {
+                (progressMap[task.id to singleWindow.key] ?: 0).coerceIn(0, target)
+            } else {
+                0
+            }
             val isCompletedInSingle = singleWindow != null && (task.id to singleWindow.key) in completionIndex
+
+            val subPeriods = when (subPeriodMode) {
+                SubPeriodMode.NONE -> emptyList()
+                SubPeriodMode.DAILY_IN_WEEK -> buildDailySubPeriods(
+                    task = task,
+                    completionIndex = completionIndex,
+                    progressMap = progressMap,
+                    fromInclusive = fromInclusive,
+                    toInclusive = toInclusive,
+                    zoneId = zoneId,
+                    now = now,
+                    today = today,
+                )
+
+                SubPeriodMode.WEEKLY_IN_MONTH -> buildWeeklySubPeriods(
+                    task = task,
+                    completionIndex = completionIndex,
+                    fromInclusive = fromInclusive,
+                    toInclusive = toInclusive,
+                    zoneId = zoneId,
+                    now = now,
+                    today = today,
+                )
+            }
 
             breakdowns.add(
                 TaskScoreBreakdown(
@@ -341,6 +546,9 @@ object ScoreCalculator {
                     isCompletedNow = isCompletedNow,
                     periodWindow = singleWindow,
                     isCompletedInPeriod = isCompletedInSingle,
+                    progressCount = singleProgress,
+                    targetCount = target,
+                    subPeriods = subPeriods,
                 ),
             )
         }

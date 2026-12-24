@@ -21,7 +21,12 @@ data class ActiveTaskItem(
     val currentStreak: Int,
     val scheduleSummary: String,
     val resetCountdown: String,
-)
+    val progressCount: Int = if (isCompleted) task.targetCount.coerceAtLeast(1) else 0,
+    val targetCount: Int = task.targetCount.coerceAtLeast(1),
+) {
+    val isIncremental: Boolean
+        get() = targetCount > 1
+}
 
 data class ScoreSummary(
     val completed: Int,
@@ -38,6 +43,21 @@ data class MissedPeriodEntry(
     val label: String,
 )
 
+data class SubPeriodStatus(
+    val key: String,
+    val label: String,
+    val subLabel: String,
+    val targetDate: LocalDate,
+    val completed: Int,
+    val scheduled: Int,
+    val missed: Int,
+    val percentage: Int?,
+    val isFuture: Boolean,
+    val isCurrent: Boolean,
+    val progressCount: Int = 0,
+    val targetCount: Int = 1,
+)
+
 data class TaskScoreBreakdown(
     val task: TaskEntity,
     val completed: Int,
@@ -51,7 +71,14 @@ data class TaskScoreBreakdown(
     /** Populated when the breakdown represents a single period (e.g., Daily view). */
     val periodWindow: PeriodWindow? = null,
     val isCompletedInPeriod: Boolean = false,
-)
+    val progressCount: Int = 0,
+    val targetCount: Int = task.targetCount.coerceAtLeast(1),
+    /** Populated for Weekly (7 days) and Monthly (individual weeks) expandable views. */
+    val subPeriods: List<SubPeriodStatus> = emptyList(),
+) {
+    val isIncremental: Boolean
+        get() = targetCount > 1
+}
 
 data class PeriodScorePoint(
     val label: String,

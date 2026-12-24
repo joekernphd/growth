@@ -27,6 +27,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -128,9 +129,33 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
         }
     }
 
+    fun jumpToWeekOf(date: LocalDate) {
+        val now = ZonedDateTime.now()
+        val currentMonday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val targetMonday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weeksDiff = ChronoUnit.WEEKS.between(currentMonday, targetMonday).toInt().coerceAtMost(0)
+        scoresControl.update { current ->
+            current.copy(range = ScoreRange.WEEKLY, offset = weeksDiff)
+        }
+    }
+
+    fun jumpToDay(date: LocalDate) {
+        val now = ZonedDateTime.now()
+        val daysDiff = ChronoUnit.DAYS.between(now.toLocalDate(), date).toInt().coerceAtMost(0)
+        scoresControl.update { current ->
+            current.copy(range = ScoreRange.DAILY, offset = daysDiff)
+        }
+    }
+
     fun saveTask(task: TaskEntity) {
         viewModelScope.launch {
             repository.upsertTask(task)
+        }
+    }
+
+    fun reorderTasks(orderedTasks: List<TaskEntity>) {
+        viewModelScope.launch {
+            repository.reorderTasks(orderedTasks)
         }
     }
 
@@ -149,6 +174,12 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
     fun markCompleted(taskId: Long, period: PeriodWindow) {
         viewModelScope.launch {
             repository.markCompleted(taskId, period)
+        }
+    }
+
+    fun setCompletionProgress(taskId: Long, period: PeriodWindow, progressCount: Int) {
+        viewModelScope.launch {
+            repository.setCompletionProgress(taskId, period, progressCount)
         }
     }
 

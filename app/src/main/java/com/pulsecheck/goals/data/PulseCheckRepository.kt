@@ -31,6 +31,7 @@ class PulseCheckRepository(
             resetMinute = task.resetMinute.coerceIn(0, 59),
             weeklyResetDay = task.weeklyResetDay.coerceIn(1, 7),
             monthlyResetDay = task.monthlyResetDay.coerceIn(1, 28),
+            targetCount = task.targetCount.coerceIn(1, TaskEntity.MAX_TARGET_COUNT),
         )
         val savedId = if (sanitized.id == 0L) {
             val nextOrder = taskDao.nextSortOrder()
@@ -48,6 +49,15 @@ class PulseCheckRepository(
         return savedId
     }
 
+    suspend fun reorderTasks(orderedTasks: List<TaskEntity>) {
+        if (orderedTasks.isEmpty()) return
+        val reindexed = orderedTasks.mapIndexed { index, task ->
+            task.copy(sortOrder = index)
+        }
+        taskDao.updateAll(reindexed)
+        syncWidgetAndSchedule()
+    }
+
     suspend fun setTaskPaused(task: TaskEntity, paused: Boolean) {
         taskDao.update(task.copy(isPaused = paused))
         syncWidgetAndSchedule()
@@ -59,15 +69,56 @@ class PulseCheckRepository(
     }
 
     suspend fun markCompleted(taskId: Long, period: PeriodWindow) {
-        val entity = TaskCompletionEntity(
-            taskId = taskId,
-            periodKey = period.key,
-            periodStartEpochMs = period.start.toInstant().toEpochMilli(),
-            periodEndEpochMs = period.end.toInstant().toEpochMilli(),
-            completedAtEpochMs = System.currentTimeMillis(),
-        )
-        completionDao.insertIgnore(entity)
-        WidgetUpdater.updateAll(context)
+        val target = taskDao.getById(taskId)?.targetCount?.coerceAtLeast(1) ?: 1
+        setCompletionProgress(taskId, period, target)
+    }
+
+    suspend fun setCompletionProgress(
+        taskId: Long,
+        period: PeriodWindow,
+        progressCount: Int,
+        notifyWidget: Boolean = true,
+    ) {
+        if (progressCount <= 0) {
+            completionDao.deleteForTaskAndPeriod(taskId, period.key)
+        } else {
+            val nowMs = System.currentTimeMillis()
+            val existing = completionDao.getForTaskAndPeriod(taskId, period.key)
+            if (existing == null) {
+                completionDao.insertIgnore(
+                    TaskCompletionEntity(
+                        taskId = taskId,
+                        periodKey = period.key,
+                        periodStartEpochMs = period.start.toInstant().toEpochMilli(),
+                        periodEndEpochMs = period.end.toInstant().toEpochMilli(),
+                        completedAtEpochMs = nowMs,
+                        progressCount = progressCount,
+                    ),
+                )
+            } else {
+                completionDao.updateProgress(
+                    taskId = taskId,
+                    periodKey = period.key,
+                    progressCount = progressCount,
+                    completedAtEpochMs = nowMs,
+                )
+            }
+        }
+        if (notifyWidget) WidgetUpdater.updateAll(context)
+    }
+
+    suspend fun incrementCompletion(
+        taskId: Long,
+        period: PeriodWindow,
+        delta: Int = 1,
+        notifyWidget: Boolean = true,
+    ): Int {
+        val task = taskDao.getById(taskId) ?: return 0
+        val target = task.targetCount.coerceAtLeast(1)
+        val previous = completionDao.getForTaskAndPeriod(taskId, period.key)?.progressCount ?: 0
+        val next = (previous + delta).coerceIn(0, target)
+        setCompletionProgress(taskId, period, next, notifyWidget = notifyWidget)
+        return previous
     }
 
     suspend fun markCompletedByKey(
@@ -82,15 +133,10 @@ class PulseCheckRepository(
             if (notifyWidget) WidgetUpdater.updateAll(context)
             return false
         }
-        val entity = TaskCompletionEntity(
-            taskId = taskId,
-            periodKey = current.key,
-            periodStartEpochMs = current.start.toInstant().toEpochMilli(),
-            periodEndEpochMs = current.end.toInstant().toEpochMilli(),
-            completedAtEpochMs = System.currentTimeMillis(),
-        )
-        completionDao.insertIgnore(entity)
-        if (notifyWidget) WidgetUpdater.updateAll(context)
+        val target = task.targetCount.coerceAtLeast(1)
+        val previous = completionDao.getForTaskAndPeriod(taskId, current.key)?.progressCount ?: 0
+        val next = if (target > 1) (previous + 1).coerceAtMost(target) else 1
+        setCompletionProgress(taskId, current, next, notifyWidget = notifyWidget)
         return true
     }
 

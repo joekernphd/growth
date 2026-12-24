@@ -46,6 +46,7 @@ import com.pulsecheck.goals.ui.scores.ScoresScreen
 import com.pulsecheck.goals.ui.tasks.TaskEditorSheet
 import com.pulsecheck.goals.ui.tasks.TasksScreen
 import com.pulsecheck.goals.ui.theme.PulseCheckTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private enum class AppTab(val label: String) {
@@ -98,18 +99,50 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
     val growthState by viewModel.growthUiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var snackbarJob by remember { mutableStateOf<Job?>(null) }
 
-    fun showUndoSnackbar(message: String, onUndo: () -> Unit) {
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
+    fun showSnackbarMessage(
+        message: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        // Cancel any pending snackbar coroutine and immediately dismiss the visible message
+        // so consecutive actions never stack or queue old undo prompts.
+        snackbarJob?.cancel()
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarJob = scope.launch {
             val res = snackbarHostState.showSnackbar(
                 message = message,
-                actionLabel = "Undo",
+                actionLabel = actionLabel,
                 duration = SnackbarDuration.Short,
             )
             if (res == SnackbarResult.ActionPerformed) {
-                onUndo()
+                onAction?.invoke()
             }
+        }
+    }
+
+    fun showUndoSnackbar(message: String, onUndo: () -> Unit) {
+        showSnackbarMessage(message = message, actionLabel = "Undo", onAction = onUndo)
+    }
+
+    fun applyProgressChange(
+        task: TaskEntity,
+        period: PeriodWindow,
+        previousCount: Int,
+        nextCount: Int,
+    ) {
+        val target = task.targetCount.coerceAtLeast(1)
+        val clampedNext = nextCount.coerceIn(0, target)
+        if (clampedNext == previousCount) return
+        viewModel.setCompletionProgress(task.id, period, clampedNext)
+        val message = when {
+            clampedNext >= target -> "Completed \"${task.title}\" ($clampedNext/$target)"
+            clampedNext == 0 -> "Reset \"${task.title}\" (0/$target)"
+            else -> "Logged \"${task.title}\" ($clampedNext/$target)"
+        }
+        showUndoSnackbar(message) {
+            viewModel.setCompletionProgress(task.id, period, previousCount)
         }
     }
 
@@ -194,26 +227,63 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                 TasksScreen(
                     uiState = tasksState,
                     onToggleActiveTask = { item ->
-                        applyCompletionChange(
+                        if (item.isIncremental) {
+                            val next = if (item.isCompleted) 0 else (item.progressCount + 1)
+                            applyProgressChange(
+                                task = item.task,
+                                period = item.period,
+                                previousCount = item.progressCount,
+                                nextCount = next,
+                            )
+                        } else {
+                            applyCompletionChange(
+                                task = item.task,
+                                period = item.period,
+                                markDone = !item.isCompleted,
+                            )
+                        }
+                    },
+                    onAdjustProgress = { item, nextCount ->
+                        applyProgressChange(
                             task = item.task,
                             period = item.period,
-                            markDone = !item.isCompleted,
+                            previousCount = item.progressCount,
+                            nextCount = nextCount,
                         )
                     },
                     onSwipeComplete = { item ->
-                        applyCompletionChange(
-                            task = item.task,
-                            period = item.period,
-                            markDone = true,
-                        )
+                        if (item.isIncremental) {
+                            applyProgressChange(
+                                task = item.task,
+                                period = item.period,
+                                previousCount = item.progressCount,
+                                nextCount = item.progressCount + 1,
+                            )
+                        } else {
+                            applyCompletionChange(
+                                task = item.task,
+                                period = item.period,
+                                markDone = true,
+                            )
+                        }
                     },
                     onSwipeUncomplete = { item ->
-                        applyCompletionChange(
-                            task = item.task,
-                            period = item.period,
-                            markDone = false,
-                        )
+                        if (item.isIncremental) {
+                            applyProgressChange(
+                                task = item.task,
+                                period = item.period,
+                                previousCount = item.progressCount,
+                                nextCount = item.progressCount - 1,
+                            )
+                        } else {
+                            applyCompletionChange(
+                                task = item.task,
+                                period = item.period,
+                                markDone = false,
+                            )
+                        }
                     },
+                    onReorderActiveTasks = viewModel::reorderTasks,
                     onEditTask = { task ->
                         editingTask = task
                         editorVisible = true
@@ -227,6 +297,16 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                     uiState = scoresState,
                     onSelectRange = viewModel::selectScoreRange,
                     onShiftPeriod = viewModel::shiftScorePeriod,
+                    onJumpToWeek = viewModel::jumpToWeekOf,
+                    onJumpToDay = viewModel::jumpToDay,
+                    onAdjustDailyProgress = { task, period, previousCount, nextCount ->
+                        applyProgressChange(
+                            task = task,
+                            period = period,
+                            previousCount = previousCount,
+                            nextCount = nextCount,
+                        )
+                    },
                     onRequestRetroactiveChange = { task, period, markDone ->
                         if (scoresState.periodOffset < 0) {
                             pendingRetroactive = RetroactiveChange(
@@ -268,13 +348,9 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                 val nextPaused = !task.isPaused
                 viewModel.setTaskPaused(task, nextPaused)
                 editorVisible = false
-                scope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(
-                        message = if (nextPaused) "Paused \"${task.title}\"" else "Resumed \"${task.title}\"",
-                        duration = SnackbarDuration.Short,
-                    )
-                }
+                showSnackbarMessage(
+                    message = if (nextPaused) "Paused \"${task.title}\"" else "Resumed \"${task.title}\"",
+                )
             },
             onRequestDelete = { task ->
                 editorVisible = false
@@ -296,10 +372,7 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                     onClick = {
                         viewModel.deleteTask(pendingDelete)
                         taskPendingDelete = null
-                        scope.launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            snackbarHostState.showSnackbar("Deleted \"${pendingDelete.title}\"")
-                        }
+                        showSnackbarMessage("Deleted \"${pendingDelete.title}\"")
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,

@@ -30,4 +30,6 @@ data class TaskCompletionEntity(
     val periodStartEpochMs: Long,
     val periodEndEpochMs: Long,
     val completedAtEpochMs: Long,
+    /** Number of increments recorded in this period (1 for standard check-off goals). */
+    val progressCount: Int = 1,
 )

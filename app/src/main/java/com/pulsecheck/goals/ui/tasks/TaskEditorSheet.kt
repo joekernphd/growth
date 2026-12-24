@@ -105,6 +105,9 @@ fun TaskEditorSheet(
     var colorHex by rememberSaveable(taskKey) {
         mutableLongStateOf(initialTask?.colorHex ?: TaskEntity.DEFAULT_ACCENT_COLOR)
     }
+    var targetCount by rememberSaveable(taskKey) {
+        mutableIntStateOf((initialTask?.targetCount ?: TaskEntity.DEFAULT_TARGET_COUNT).coerceIn(1, TaskEntity.MAX_TARGET_COUNT))
+    }
 
     var showTimePicker by rememberSaveable(taskKey) { mutableStateOf(false) }
 
@@ -317,6 +320,67 @@ fun TaskEditorSheet(
                 }
             }
 
+            // Target count (1 = standard check-off, 2+ = incremental goal)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Target per cycle",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = if (targetCount == 1) {
+                                "Simple check-off (increase for e.g. 8 glasses)"
+                            } else {
+                                "Incremental goal · $targetCount steps to complete"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { targetCount = (targetCount - 1).coerceAtLeast(1) },
+                        enabled = targetCount > 1,
+                    ) {
+                        Icon(Icons.Outlined.Remove, contentDescription = "Decrease target")
+                    }
+                    Text(
+                        text = "$targetCount",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(
+                        onClick = { targetCount = (targetCount + 1).coerceAtMost(TaskEntity.MAX_TARGET_COUNT) },
+                        enabled = targetCount < TaskEntity.MAX_TARGET_COUNT,
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Increase target")
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(1, 2, 4, 8, 10).forEach { preset ->
+                        FilterChip(
+                            selected = targetCount == preset,
+                            onClick = { targetCount = preset },
+                            label = { Text(if (preset == 1) "1×" else "${preset}×") },
+                        )
+                    }
+                }
+            }
+
             // Reset time row
             Row(
                 modifier = Modifier
@@ -415,6 +479,7 @@ fun TaskEditorSheet(
                             weeklyResetDay = weeklyResetDay,
                             monthlyResetDay = monthlyResetDay,
                             colorHex = colorHex,
+                            targetCount = targetCount,
                         )
                         onSave(saved)
                     },

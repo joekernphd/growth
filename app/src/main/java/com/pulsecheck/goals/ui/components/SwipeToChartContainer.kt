@@ -63,6 +63,12 @@ fun SwipeToChartContainer(
     accentColor: Color,
     isCompleted: Boolean,
     enabled: Boolean = true,
+    canSwipeRight: Boolean = !isCompleted,
+    canSwipeLeft: Boolean = isCompleted,
+    rightActionLabel: String = "Release to complete",
+    leftActionLabel: String = "Release to unchart",
+    rightAccessibilityLabel: String = "Mark complete",
+    leftAccessibilityLabel: String = "Mark incomplete",
     hintTrigger: Int = 0,
     onSwipeComplete: () -> Unit,
     onSwipeUncomplete: () -> Unit,
@@ -92,8 +98,8 @@ fun SwipeToChartContainer(
     val dragValue = offsetX.value
     val isSwipingRight = dragValue > 1f
     val isSwipingLeft = dragValue < -1f
-    val canTriggerRight = !isCompleted
-    val canTriggerLeft = isCompleted
+    val canTriggerRight = canSwipeRight
+    val canTriggerLeft = canSwipeLeft
 
     val isActionableDirection = (isSwipingRight && canTriggerRight) || (isSwipingLeft && canTriggerLeft)
     val currentlyOverThreshold = isActionableDirection && abs(dragValue) >= thresholdPx
@@ -181,19 +187,25 @@ fun SwipeToChartContainer(
             .fillMaxWidth()
             .onSizeChanged { widthPx = it.width.toFloat() }
             .semantics {
-                customActions = listOf(
-                    if (isCompleted) {
-                        CustomAccessibilityAction("Mark incomplete") {
-                            onSwipeUncomplete()
-                            true
-                        }
-                    } else {
-                        CustomAccessibilityAction("Mark complete") {
-                            onSwipeComplete()
-                            true
-                        }
-                    },
-                )
+                val actions = buildList {
+                    if (canSwipeRight) {
+                        add(
+                            CustomAccessibilityAction(rightAccessibilityLabel) {
+                                onSwipeComplete()
+                                true
+                            },
+                        )
+                    }
+                    if (canSwipeLeft) {
+                        add(
+                            CustomAccessibilityAction(leftAccessibilityLabel) {
+                                onSwipeUncomplete()
+                                true
+                            },
+                        )
+                    }
+                }
+                customActions = actions
             },
     ) {
         if (abs(dragValue) > 1f) {
@@ -224,14 +236,14 @@ fun SwipeToChartContainer(
                                     },
                             )
                             Text(
-                                text = if (currentlyOverThreshold) "Release to complete" else "Keep swiping",
+                                text = if (currentlyOverThreshold) rightActionLabel else "Keep swiping",
                                 color = fgColor,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         } else {
                             Text(
-                                text = if (currentlyOverThreshold) "Release to unchart" else "Keep swiping",
+                                text = if (currentlyOverThreshold) leftActionLabel else "Keep swiping",
                                 color = fgColor,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,

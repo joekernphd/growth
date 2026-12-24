@@ -276,7 +276,11 @@ private fun ActiveTaskRow(item: ActiveTaskItem, compact: Boolean) {
             if (!compact) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = item.resetCountdown,
+                        text = if (item.isIncremental) {
+                            "${item.progressCount}/${item.targetCount}  ·  ${item.resetCountdown}"
+                        } else {
+                            item.resetCountdown
+                        },
                         maxLines = 1,
                         style = TextStyle(
                             color = WidgetColors.textMuted,
@@ -332,7 +336,11 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
                 .clickable(actionRunCallback<CancelConfirmAction>()),
         ) {
             Text(
-                text = "Mark done?",
+                text = if (item.isIncremental) {
+                    "Log +1? (${item.progressCount}/${item.targetCount})"
+                } else {
+                    "Mark done?"
+                },
                 maxLines = 1,
                 style = TextStyle(
                     color = labelColor,
