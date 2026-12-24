@@ -16,8 +16,6 @@ import java.util.Locale
 
 object ScheduleEngine {
 
-    private val timeFormatter: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
     private val shortDateFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
@@ -196,24 +194,22 @@ object ScheduleEngine {
     }
 
     fun formatScheduleSummary(task: TaskEntity): String {
-        val timeText = resetTimeOf(task).format(timeFormatter)
         return when (task.scheduleType) {
-            ScheduleType.DAILY -> "Daily · resets $timeText"
+            ScheduleType.DAILY -> "Daily"
             ScheduleType.SPECIFIC_DAYS -> {
                 val days = DayOfWeek.entries
                     .filter { isDayEnabled(task.activeDaysMask, it) }
                     .joinToString(", ") { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
-                val dayText = if (days.isEmpty()) "No days" else days
-                "$dayText · $timeText"
+                if (days.isEmpty()) "No days" else days
             }
 
             ScheduleType.WEEKLY -> {
                 val dow = DayOfWeek.of(task.weeklyResetDay.coerceIn(1, 7))
                     .getDisplayName(TextStyle.SHORT, Locale.getDefault())
-                "Weekly · $dow $timeText"
+                "Weekly · $dow"
             }
 
-            ScheduleType.MONTHLY -> "Monthly · Day ${task.monthlyResetDay.coerceIn(1, 28)}, $timeText"
+            ScheduleType.MONTHLY -> "Monthly · Day ${task.monthlyResetDay.coerceIn(1, 28)}"
         }
     }
 

@@ -2,6 +2,8 @@ package com.pulsecheck.goals.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,9 @@ private object WidgetColors {
     val rowSurface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF192422))
     val rowCompleted = ColorProvider(day = Color(0xFFEDF3F1), night = Color(0xFF151F1D))
     val confirmSurface = ColorProvider(day = Color(0xFFD7F3E8), night = Color(0xFF123B34))
+    val undoSurface = ColorProvider(day = Color(0xFFFEF3C7), night = Color(0xFF452E0A))
+    val undoAccent = ColorProvider(day = Color(0xFFB45309), night = Color(0xFFFBBF24))
+    val onUndoAccent = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF2B1A02))
     val primary = ColorProvider(day = Color(0xFF0F766E), night = Color(0xFF2DD4BF))
     val onPrimary = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF062622))
     val badgeSurface = ColorProvider(day = Color(0xFFDFF4EE), night = Color(0xFF133A34))
@@ -81,14 +86,22 @@ class GoalsWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as PulseCheckApplication
-        val now = ZonedDateTime.now()
-        val items = app.repository.getActiveWidgetItems(now)
-        val score = ScoreCalculator.computeCurrentScore(items)
+        val initialTasks = app.repository.getAllTasks()
+        val initialCompletions = app.repository.getAllCompletions()
 
         provideContent {
             val prefs = currentState<Preferences>()
+            val tasks by app.repository.observeTasks().collectAsState(initial = initialTasks)
+            val completions by app.repository.observeCompletions().collectAsState(initial = initialCompletions)
+
+            val now = ZonedDateTime.now()
+            val activeTasks = tasks.filterNot { it.isPaused }
+            val items = ScoreCalculator.buildActiveTaskItems(activeTasks, completions, now)
+            val score = ScoreCalculator.computeCurrentScore(items)
+
             val pendingTaskId = prefs[WidgetStateKeys.PENDING_TASK_ID] ?: WidgetStateKeys.NO_PENDING_TASK
             val pendingPeriodKey = prefs[WidgetStateKeys.PENDING_PERIOD_KEY] ?: ""
+            val pendingAction = prefs[WidgetStateKeys.PENDING_ACTION] ?: WidgetStateKeys.ACTION_COMPLETE
             val pendingExpiresAt = prefs[WidgetStateKeys.PENDING_EXPIRES_AT_MS] ?: 0L
             val isPendingActive = pendingTaskId != WidgetStateKeys.NO_PENDING_TASK &&
                 System.currentTimeMillis() < pendingExpiresAt
@@ -99,6 +112,7 @@ class GoalsWidget : GlanceAppWidget() {
                     score = score,
                     pendingTaskId = if (isPendingActive) pendingTaskId else WidgetStateKeys.NO_PENDING_TASK,
                     pendingPeriodKey = if (isPendingActive) pendingPeriodKey else "",
+                    pendingAction = if (isPendingActive) pendingAction else "",
                 )
             }
         }
@@ -111,6 +125,7 @@ private fun GoalsWidgetContent(
     score: ScoreSummary,
     pendingTaskId: Long,
     pendingPeriodKey: String,
+    pendingAction: String,
 ) {
     val size = LocalSize.current
     val compact = size.height < 180.dp
@@ -132,12 +147,19 @@ private fun GoalsWidgetContent(
                 items(items = items, itemId = { it.task.id }) { item ->
                     val isPending = item.task.id == pendingTaskId && item.period.key == pendingPeriodKey
                     Column(modifier = GlanceModifier.fillMaxWidth()) {
-                        if (isPending && !item.isCompleted) {
-                            ConfirmTaskRow(item = item)
-                        } else if (item.isCompleted) {
-                            CompletedTaskRow(item = item, compact = compact)
-                        } else {
-                            ActiveTaskRow(item = item, compact = compact)
+                        when {
+                            isPending && !item.isCompleted && pendingAction == WidgetStateKeys.ACTION_COMPLETE -> {
+                                ConfirmTaskRow(item = item)
+                            }
+                            isPending && item.isCompleted && pendingAction == WidgetStateKeys.ACTION_UNCOMPLETE -> {
+                                ConfirmUndoRow(item = item)
+                            }
+                            item.isCompleted -> {
+                                CompletedTaskRow(item = item, compact = compact)
+                            }
+                            else -> {
+                                ActiveTaskRow(item = item, compact = compact)
+                            }
                         }
                         Spacer(modifier = GlanceModifier.height(6.dp))
                     }
@@ -155,7 +177,7 @@ private fun WidgetHeader(score: ScoreSummary, compact: Boolean) {
     ) {
         Row(
             modifier = GlanceModifier
-                .defaultWeight()
+                .fillMaxWidth()
                 .clickable(actionStartActivity<MainActivity>()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -189,38 +211,6 @@ private fun WidgetHeader(score: ScoreSummary, compact: Boolean) {
                 )
             }
         }
-
-        Box(
-            modifier = GlanceModifier
-                .size(30.dp)
-                .background(WidgetColors.actionSurface)
-                .cornerRadius(15.dp)
-                .clickable(actionRunCallback<RefreshWidgetAction>()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_refresh),
-                contentDescription = "Refresh goals",
-                modifier = GlanceModifier.size(16.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.textPrimary),
-            )
-        }
-        Spacer(modifier = GlanceModifier.width(6.dp))
-        Box(
-            modifier = GlanceModifier
-                .size(30.dp)
-                .background(WidgetColors.primary)
-                .cornerRadius(15.dp)
-                .clickable(actionStartActivity<MainActivity>()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_add),
-                contentDescription = "Open PulseCheck",
-                modifier = GlanceModifier.size(17.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
-            )
-        }
     }
 }
 
@@ -230,6 +220,7 @@ private fun ActiveTaskRow(item: ActiveTaskItem, compact: Boolean) {
     val params = actionParametersOf(
         WidgetActionParams.TaskId to item.task.id,
         WidgetActionParams.PeriodKey to item.period.key,
+        WidgetActionParams.ActionMode to WidgetStateKeys.ACTION_COMPLETE,
     )
 
     Row(
@@ -310,7 +301,11 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = GlanceModifier.defaultWeight()) {
+        Column(
+            modifier = GlanceModifier
+                .defaultWeight()
+                .clickable(actionRunCallback<CancelConfirmAction>()),
+        ) {
             Text(
                 text = "Mark done?",
                 maxLines = 1,
@@ -331,28 +326,12 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
             )
         }
 
-        Spacer(modifier = GlanceModifier.width(6.dp))
+        Spacer(modifier = GlanceModifier.width(8.dp))
         Box(
             modifier = GlanceModifier
-                .size(34.dp)
-                .background(WidgetColors.dangerSurface)
-                .cornerRadius(17.dp)
-                .clickable(actionRunCallback<CancelConfirmAction>()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_close),
-                contentDescription = "Cancel",
-                modifier = GlanceModifier.size(18.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.dangerIcon),
-            )
-        }
-        Spacer(modifier = GlanceModifier.width(6.dp))
-        Box(
-            modifier = GlanceModifier
-                .size(34.dp)
+                .size(36.dp)
                 .background(WidgetColors.primary)
-                .cornerRadius(17.dp)
+                .cornerRadius(18.dp)
                 .clickable(actionRunCallback<ConfirmCompleteAction>(params)),
             contentAlignment = Alignment.Center,
         ) {
@@ -367,13 +346,78 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
 }
 
 @Composable
+private fun ConfirmUndoRow(item: ActiveTaskItem) {
+    val params = actionParametersOf(
+        WidgetActionParams.TaskId to item.task.id,
+        WidgetActionParams.PeriodKey to item.period.key,
+    )
+
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .background(WidgetColors.undoSurface)
+            .cornerRadius(14.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = GlanceModifier
+                .defaultWeight()
+                .clickable(actionRunCallback<CancelConfirmAction>()),
+        ) {
+            Text(
+                text = "Undo completion?",
+                maxLines = 1,
+                style = TextStyle(
+                    color = WidgetColors.undoAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+            )
+            Text(
+                text = item.task.title,
+                maxLines = 1,
+                style = TextStyle(
+                    color = WidgetColors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+        }
+
+        Spacer(modifier = GlanceModifier.width(8.dp))
+        Box(
+            modifier = GlanceModifier
+                .size(36.dp)
+                .background(WidgetColors.undoAccent)
+                .cornerRadius(18.dp)
+                .clickable(actionRunCallback<ConfirmUncompleteAction>(params)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_undo),
+                contentDescription = "Confirm undo",
+                modifier = GlanceModifier.size(19.dp),
+                colorFilter = ColorFilter.tint(WidgetColors.onUndoAccent),
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
+    val params = actionParametersOf(
+        WidgetActionParams.TaskId to item.task.id,
+        WidgetActionParams.PeriodKey to item.period.key,
+        WidgetActionParams.ActionMode to WidgetStateKeys.ACTION_UNCOMPLETE,
+    )
+
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(WidgetColors.rowCompleted)
             .cornerRadius(14.dp)
-            .clickable(actionStartActivity<MainActivity>())
+            .clickable(actionRunCallback<StartConfirmAction>(params))
             .padding(horizontal = 10.dp, vertical = if (compact) 7.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -398,7 +442,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
             )
             if (!compact && item.currentStreak > 0) {
                 Text(
-                    text = "Done · ${item.currentStreak} streak",
+                    text = "${item.currentStreak} streak",
                     maxLines = 1,
                     style = TextStyle(
                         color = WidgetColors.badgeText,
@@ -418,7 +462,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
         ) {
             Image(
                 provider = ImageProvider(R.drawable.ic_check),
-                contentDescription = "Completed",
+                contentDescription = "Completed, tap to undo",
                 modifier = GlanceModifier.size(14.dp),
                 colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
             )

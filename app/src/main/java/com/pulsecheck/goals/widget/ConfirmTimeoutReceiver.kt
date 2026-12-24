@@ -35,6 +35,7 @@ class ConfirmTimeoutReceiver : BroadcastReceiver() {
                         prefs.toMutablePreferences().apply {
                             this[WidgetStateKeys.PENDING_TASK_ID] = WidgetStateKeys.NO_PENDING_TASK
                             this[WidgetStateKeys.PENDING_PERIOD_KEY] = ""
+                            this[WidgetStateKeys.PENDING_ACTION] = ""
                             this[WidgetStateKeys.PENDING_EXPIRES_AT_MS] = 0L
                         }
                     } else {

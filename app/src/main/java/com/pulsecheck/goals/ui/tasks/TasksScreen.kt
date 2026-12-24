@@ -24,25 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PauseCircle
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,8 +58,8 @@ fun TasksScreen(
     uiState: TasksUiState,
     onToggleActiveTask: (ActiveTaskItem) -> Unit,
     onEditTask: (TaskEntity) -> Unit,
-    onPauseTask: (TaskEntity, Boolean) -> Unit,
-    onDeleteTask: (TaskEntity) -> Unit,
+    onSwipePause: (TaskEntity) -> Unit,
+    onSwipeRequestDelete: (TaskEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -128,13 +122,16 @@ fun TasksScreen(
                 SectionLabel("Due now (${uiState.activeItems.size})")
             }
             items(uiState.activeItems, key = { "active_${it.task.id}" }) { item ->
-                ActiveTaskCard(
-                    item = item,
-                    onToggle = { onToggleActiveTask(item) },
-                    onEdit = { onEditTask(item.task) },
-                    onPause = { onPauseTask(item.task, true) },
-                    onDelete = { onDeleteTask(item.task) },
-                )
+                SwipeableTaskContainer(
+                    isPaused = false,
+                    onSwiped = { onSwipePause(item.task) },
+                ) {
+                    ActiveTaskCard(
+                        item = item,
+                        onToggle = { onToggleActiveTask(item) },
+                        onEdit = { onEditTask(item.task) },
+                    )
+                }
             }
         }
 
@@ -143,33 +140,105 @@ fun TasksScreen(
                 SectionLabel("Not scheduled today (${uiState.inactiveToday.size})")
             }
             items(uiState.inactiveToday, key = { "inactive_${it.id}" }) { task ->
-                SimpleTaskCard(
-                    task = task,
-                    subtitle = ScheduleEngine.formatScheduleSummary(task),
-                    badgeText = "Off day",
-                    onEdit = { onEditTask(task) },
-                    onTogglePause = { onPauseTask(task, true) },
-                    onDelete = { onDeleteTask(task) },
-                )
+                SwipeableTaskContainer(
+                    isPaused = false,
+                    onSwiped = { onSwipePause(task) },
+                ) {
+                    SimpleTaskCard(
+                        task = task,
+                        subtitle = ScheduleEngine.formatScheduleSummary(task),
+                        badgeText = "Off day",
+                        onEdit = { onEditTask(task) },
+                    )
+                }
             }
         }
 
         if (uiState.pausedTasks.isNotEmpty()) {
             item(key = "header_paused") {
-                SectionLabel("Paused (${uiState.pausedTasks.size})")
+                SectionLabel("Paused (${uiState.pausedTasks.size}) · swipe to delete")
             }
             items(uiState.pausedTasks, key = { "paused_${it.id}" }) { task ->
-                SimpleTaskCard(
-                    task = task,
-                    subtitle = ScheduleEngine.formatScheduleSummary(task),
-                    badgeText = "Paused",
-                    onEdit = { onEditTask(task) },
-                    onTogglePause = { onPauseTask(task, false) },
-                    onDelete = { onDeleteTask(task) },
-                )
+                SwipeableTaskContainer(
+                    isPaused = true,
+                    onSwiped = { onSwipeRequestDelete(task) },
+                ) {
+                    SimpleTaskCard(
+                        task = task,
+                        subtitle = ScheduleEngine.formatScheduleSummary(task),
+                        badgeText = "Paused",
+                        onEdit = { onEditTask(task) },
+                    )
+                }
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableTaskContainer(
+    isPaused: Boolean,
+    onSwiped: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
+                onSwiped()
+            }
+            // Always snap back: Pause moves the item to the Paused section automatically,
+            // and Delete always requires explicit dialog confirmation before removal.
+            false
+        },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            if (direction == SwipeToDismissBoxValue.Settled) {
+                Box(modifier = Modifier.fillMaxSize())
+            } else {
+                val isStart = direction == SwipeToDismissBoxValue.StartToEnd
+                val bgColor = if (isPaused) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                }
+                val fgColor = if (isPaused) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                }
+                val icon = if (isPaused) Icons.Outlined.DeleteOutline else Icons.Outlined.PauseCircle
+                val label = if (isPaused) "Delete" else "Pause"
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(bgColor)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (isStart) {
+                            Icon(icon, contentDescription = null, tint = fgColor)
+                            Text(label, color = fgColor, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text(label, color = fgColor, fontWeight = FontWeight.SemiBold)
+                            Icon(icon, contentDescription = null, tint = fgColor)
+                        }
+                    }
+                }
+            }
+        },
+        content = { content() },
+    )
 }
 
 @Composable
@@ -212,7 +281,7 @@ private fun TodaySummaryCard(
                     text = if (uiState.yesterdayMissedCount > 0) {
                         "${uiState.yesterdayMissedCount} missed yesterday · check Scores"
                     } else {
-                        "Use the home widget for quick 2-tap checks"
+                        "Tap a goal to edit · swipe to pause"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -243,10 +312,7 @@ private fun ActiveTaskCard(
     item: ActiveTaskItem,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
-    onPause: () -> Unit,
-    onDelete: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     val accent = Color(item.task.colorHex)
 
     Card(
@@ -256,7 +322,7 @@ private fun ActiveTaskCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (item.isCompleted) {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.surfaceVariant
             } else {
                 MaterialTheme.colorScheme.surface
             },
@@ -265,7 +331,7 @@ private fun ActiveTaskCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -340,33 +406,6 @@ private fun ActiveTaskCard(
                     }
                 }
             }
-
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "Task options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TaskActionsMenu(
-                    expanded = menuExpanded,
-                    isPaused = false,
-                    onDismiss = { menuExpanded = false },
-                    onEdit = {
-                        menuExpanded = false
-                        onEdit()
-                    },
-                    onTogglePause = {
-                        menuExpanded = false
-                        onPause()
-                    },
-                    onDelete = {
-                        menuExpanded = false
-                        onDelete()
-                    },
-                )
-            }
         }
     }
 }
@@ -377,24 +416,20 @@ private fun SimpleTaskCard(
     subtitle: String,
     badgeText: String,
     onEdit: () -> Unit,
-    onTogglePause: () -> Unit,
-    onDelete: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onEdit),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -420,72 +455,7 @@ private fun SimpleTaskCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "Task options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TaskActionsMenu(
-                    expanded = menuExpanded,
-                    isPaused = task.isPaused,
-                    onDismiss = { menuExpanded = false },
-                    onEdit = {
-                        menuExpanded = false
-                        onEdit()
-                    },
-                    onTogglePause = {
-                        menuExpanded = false
-                        onTogglePause()
-                    },
-                    onDelete = {
-                        menuExpanded = false
-                        onDelete()
-                    },
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun TaskActionsMenu(
-    expanded: Boolean,
-    isPaused: Boolean,
-    onDismiss: () -> Unit,
-    onEdit: () -> Unit,
-    onTogglePause: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text("Edit") },
-            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-            onClick = onEdit,
-        )
-        DropdownMenuItem(
-            text = { Text(if (isPaused) "Resume" else "Pause") },
-            leadingIcon = {
-                Icon(
-                    if (isPaused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle,
-                    contentDescription = null,
-                )
-            },
-            onClick = onTogglePause,
-        )
-        DropdownMenuItem(
-            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-            leadingIcon = {
-                Icon(
-                    Icons.Outlined.DeleteOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            },
-            onClick = onDelete,
-        )
     }
 }
 

@@ -12,9 +12,10 @@ import com.pulsecheck.goals.PulseCheckApplication
 object WidgetActionParams {
     val TaskId = ActionParameters.Key<Long>("task_id")
     val PeriodKey = ActionParameters.Key<String>("period_key")
+    val ActionMode = ActionParameters.Key<String>("action_mode")
 }
 
-/** Tap 1: enter inline two-tap confirmation mode for the tapped row. */
+/** Tap 1: enter inline two-tap confirmation mode (complete or undo complete). */
 class StartConfirmAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -23,23 +24,26 @@ class StartConfirmAction : ActionCallback {
     ) {
         val taskId = parameters[WidgetActionParams.TaskId] ?: return
         val periodKey = parameters[WidgetActionParams.PeriodKey] ?: return
+        val mode = parameters[WidgetActionParams.ActionMode] ?: WidgetStateKeys.ACTION_COMPLETE
         val expiresAt = System.currentTimeMillis() + WidgetStateKeys.CONFIRM_TIMEOUT_MS
 
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 this[WidgetStateKeys.PENDING_TASK_ID] = taskId
                 this[WidgetStateKeys.PENDING_PERIOD_KEY] = periodKey
+                this[WidgetStateKeys.PENDING_ACTION] = mode
                 this[WidgetStateKeys.PENDING_EXPIRES_AT_MS] = expiresAt
             }
         }
+        // Push the visual swap immediately before scheduling the timeout alarm.
+        GoalsWidget().update(context, glanceId)
 
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
         ConfirmTimeoutScheduler.schedule(context, appWidgetId, expiresAt)
-        GoalsWidget().update(context, glanceId)
     }
 }
 
-/** Tap 2 (✓): confirm completion, clear pending state, and refresh all widgets. */
+/** Tap 2 (✓): confirm completion with a single DB write + single widget refresh. */
 class ConfirmCompleteAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -49,14 +53,31 @@ class ConfirmCompleteAction : ActionCallback {
         val taskId = parameters[WidgetActionParams.TaskId] ?: return
         val periodKey = parameters[WidgetActionParams.PeriodKey] ?: return
 
-        clearPending(context, glanceId)
         val app = context.applicationContext as PulseCheckApplication
-        app.repository.markCompletedByKey(taskId, periodKey)
+        app.repository.markCompletedByKey(taskId, periodKey, notifyWidget = false)
+        clearPending(context, glanceId)
         GoalsWidget().update(context, glanceId)
     }
 }
 
-/** Tap 2 (✕): cancel confirmation and revert row. */
+/** Tap 2 (Undo): confirm un-completing with a single DB write + single widget refresh. */
+class ConfirmUncompleteAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        val taskId = parameters[WidgetActionParams.TaskId] ?: return
+        val periodKey = parameters[WidgetActionParams.PeriodKey] ?: return
+
+        val app = context.applicationContext as PulseCheckApplication
+        app.repository.markIncomplete(taskId, periodKey, notifyWidget = false)
+        clearPending(context, glanceId)
+        GoalsWidget().update(context, glanceId)
+    }
+}
+
+/** Tap on the confirmation label cancels and reverts the row immediately. */
 class CancelConfirmAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -68,24 +89,12 @@ class CancelConfirmAction : ActionCallback {
     }
 }
 
-/** Manual refresh button in widget header. */
-class RefreshWidgetAction : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters,
-    ) {
-        clearPending(context, glanceId)
-        val app = context.applicationContext as PulseCheckApplication
-        app.repository.syncWidgetAndSchedule()
-    }
-}
-
 private suspend fun clearPending(context: Context, glanceId: GlanceId) {
     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
         prefs.toMutablePreferences().apply {
             this[WidgetStateKeys.PENDING_TASK_ID] = WidgetStateKeys.NO_PENDING_TASK
             this[WidgetStateKeys.PENDING_PERIOD_KEY] = ""
+            this[WidgetStateKeys.PENDING_ACTION] = ""
             this[WidgetStateKeys.PENDING_EXPIRES_AT_MS] = 0L
         }
     }

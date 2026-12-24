@@ -1,5 +1,6 @@
 package com.pulsecheck.goals.ui.tasks
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,10 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -34,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -68,6 +72,8 @@ fun TaskEditorSheet(
     initialTask: TaskEntity?,
     onDismiss: () -> Unit,
     onSave: (TaskEntity) -> Unit,
+    onTogglePause: (TaskEntity) -> Unit,
+    onRequestDelete: (TaskEntity) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = initialTask != null
@@ -78,12 +84,11 @@ fun TaskEditorSheet(
     var resetHour by remember { mutableIntStateOf(initialTask?.resetHour ?: TaskEntity.DEFAULT_RESET_HOUR) }
     var resetMinute by remember { mutableIntStateOf(initialTask?.resetMinute ?: TaskEntity.DEFAULT_RESET_MINUTE) }
     var activeDaysMask by remember {
-        mutableIntStateOf(initialTask?.activeDaysMask ?: 0b0010101) // Mon/Wed/Fri default if creating specific
+        mutableIntStateOf(initialTask?.activeDaysMask ?: 0b0010101)
     }
     var weeklyResetDay by remember { mutableIntStateOf(initialTask?.weeklyResetDay ?: 1) }
     var monthlyResetDay by remember { mutableIntStateOf(initialTask?.monthlyResetDay ?: 1) }
     var colorHex by remember { mutableLongStateOf(initialTask?.colorHex ?: TaskEntity.DEFAULT_ACCENT_COLOR) }
-    var isPaused by remember { mutableStateOf(initialTask?.isPaused ?: false) }
 
     var showTimePicker by remember { mutableStateOf(false) }
 
@@ -330,31 +335,47 @@ fun TaskEditorSheet(
                 )
             }
 
-            if (isEditing) {
+            if (initialTask != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Pause goal",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
+                    OutlinedButton(
+                        onClick = { onTogglePause(initialTask) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = if (initialTask.isPaused) {
+                                Icons.Outlined.PlayCircle
+                            } else {
+                                Icons.Outlined.PauseCircle
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
-                        Text(
-                            text = "Paused goals hide from the widget and don't affect scores",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (initialTask.isPaused) "Resume" else "Pause")
                     }
-                    Switch(
-                        checked = isPaused,
-                        onCheckedChange = { isPaused = it },
-                    )
+                    OutlinedButton(
+                        onClick = { onRequestDelete(initialTask) },
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete")
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -377,7 +398,6 @@ fun TaskEditorSheet(
                             weeklyResetDay = weeklyResetDay,
                             monthlyResetDay = monthlyResetDay,
                             colorHex = colorHex,
-                            isPaused = isPaused,
                         )
                         onSave(saved)
                     },

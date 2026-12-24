@@ -67,21 +67,33 @@ class PulseCheckRepository(
         WidgetUpdater.updateAll(context)
     }
 
-    suspend fun markCompletedByKey(taskId: Long, periodKey: String, now: ZonedDateTime = ZonedDateTime.now()): Boolean {
+    suspend fun markCompletedByKey(
+        taskId: Long,
+        periodKey: String,
+        now: ZonedDateTime = ZonedDateTime.now(),
+        notifyWidget: Boolean = true,
+    ): Boolean {
         val task = taskDao.getById(taskId) ?: return false
         val current = ScheduleEngine.currentPeriodFor(task, now) ?: return false
         if (current.key != periodKey) {
-            // Cycle rolled over before user tapped confirm — don't log into the wrong cycle!
-            WidgetUpdater.updateAll(context)
+            if (notifyWidget) WidgetUpdater.updateAll(context)
             return false
         }
-        markCompleted(taskId, current)
+        val entity = TaskCompletionEntity(
+            taskId = taskId,
+            periodKey = current.key,
+            periodStartEpochMs = current.start.toInstant().toEpochMilli(),
+            periodEndEpochMs = current.end.toInstant().toEpochMilli(),
+            completedAtEpochMs = System.currentTimeMillis(),
+        )
+        completionDao.insertIgnore(entity)
+        if (notifyWidget) WidgetUpdater.updateAll(context)
         return true
     }
 
-    suspend fun markIncomplete(taskId: Long, periodKey: String) {
+    suspend fun markIncomplete(taskId: Long, periodKey: String, notifyWidget: Boolean = true) {
         completionDao.deleteForTaskAndPeriod(taskId, periodKey)
-        WidgetUpdater.updateAll(context)
+        if (notifyWidget) WidgetUpdater.updateAll(context)
     }
 
     suspend fun syncWidgetAndSchedule() {

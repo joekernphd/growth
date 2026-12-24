@@ -7,14 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -77,6 +78,7 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
     var selectedTab by remember { mutableStateOf(AppTab.TASKS) }
     var editorVisible by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
+    var taskPendingDelete by remember { mutableStateOf<TaskEntity?>(null) }
 
     val tasksState by viewModel.tasksUiState.collectAsStateWithLifecycle()
     val scoresState by viewModel.scoresUiState.collectAsStateWithLifecycle()
@@ -92,11 +94,6 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                         text = if (selectedTab == AppTab.TASKS) "PulseCheck" else "Scores & History",
                         fontWeight = FontWeight.Bold,
                     )
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.refreshNow() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -170,14 +167,21 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                         editingTask = task
                         editorVisible = true
                     },
-                    onPauseTask = { task, paused ->
-                        viewModel.setTaskPaused(task, paused)
-                    },
-                    onDeleteTask = { task ->
-                        viewModel.deleteTask(task)
+                    onSwipePause = { task ->
+                        viewModel.setTaskPaused(task, true)
                         scope.launch {
-                            snackbarHostState.showSnackbar("Deleted \"${task.title}\"")
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Paused \"${task.title}\"",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                viewModel.setTaskPaused(task, false)
+                            }
                         }
+                    },
+                    onSwipeRequestDelete = { task ->
+                        taskPendingDelete = task
                     },
                     modifier = Modifier.padding(innerPadding),
                 )
@@ -201,6 +205,53 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
             onSave = { task ->
                 viewModel.saveTask(task)
                 editorVisible = false
+            },
+            onTogglePause = { task ->
+                val nextPaused = !task.isPaused
+                viewModel.setTaskPaused(task, nextPaused)
+                editorVisible = false
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        message = if (nextPaused) "Paused \"${task.title}\"" else "Resumed \"${task.title}\"",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onRequestDelete = { task ->
+                editorVisible = false
+                taskPendingDelete = task
+            },
+        )
+    }
+
+    val pendingDelete = taskPendingDelete
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { taskPendingDelete = null },
+            title = { Text("Delete goal?") },
+            text = {
+                Text("This will permanently delete \"${pendingDelete.title}\" and its completion history.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteTask(pendingDelete)
+                        taskPendingDelete = null
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Deleted \"${pendingDelete.title}\"")
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { taskPendingDelete = null }) {
+                    Text("Cancel")
+                }
             },
         )
     }
