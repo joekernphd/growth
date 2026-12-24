@@ -132,4 +132,45 @@ class ScheduleEngineTest {
 
         assertEquals(ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(4, 0), zone), next)
     }
+
+    @Test
+    fun nextRolloverTimeReturnsNullWhenAllTasksPaused() {
+        val paused = TaskEntity(
+            id = 1L,
+            title = "Paused",
+            scheduleType = ScheduleType.DAILY,
+            isPaused = true,
+        )
+        val now = ZonedDateTime.of(LocalDate.of(2026, 12, 23), LocalTime.of(12, 0), zone)
+        assertNull(ScheduleEngine.nextRolloverTime(listOf(paused), now))
+    }
+
+    @Test
+    fun nextRolloverTimeFindsUpcomingActiveDayForOffDaySpecificDaysTask() {
+        // Mon, Wed, Fri => 0b0010101
+        val task = TaskEntity(
+            id = 2L,
+            title = "Walk",
+            scheduleType = ScheduleType.SPECIFIC_DAYS,
+            activeDaysMask = 0b0010101,
+            resetHour = 4,
+            resetMinute = 0,
+        )
+        // Thursday 10:00 -> next active day is Friday 04:00
+        val thursday = ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(10, 0), zone)
+        val next = ScheduleEngine.nextRolloverTime(listOf(task), thursday)
+
+        assertEquals(ZonedDateTime.of(LocalDate.of(2026, 12, 25), LocalTime.of(4, 0), zone), next)
+    }
+
+    @Test
+    fun effectiveTodayUsesPreviousDayBeforeAllResetTimes() {
+        val taskA = TaskEntity(id = 1L, title = "A", resetHour = 4, resetMinute = 0)
+        val taskB = TaskEntity(id = 2L, title = "B", resetHour = 6, resetMinute = 0)
+        val twoAm = ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(2, 0), zone)
+        val fiveAm = ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(5, 0), zone)
+
+        assertEquals(LocalDate.of(2026, 12, 23), ScheduleEngine.effectiveToday(listOf(taskA, taskB), twoAm))
+        assertEquals(LocalDate.of(2026, 12, 24), ScheduleEngine.effectiveToday(listOf(taskA, taskB), fiveAm))
+    }
 }

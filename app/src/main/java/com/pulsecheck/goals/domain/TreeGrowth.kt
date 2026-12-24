@@ -89,8 +89,8 @@ object TreeGrowthCalculator {
         completions: List<TaskCompletionEntity>,
         now: ZonedDateTime = ZonedDateTime.now(),
         zoneId: ZoneId = now.zone,
+        today: LocalDate = now.toLocalDate(),
     ): TreeGrowthState {
-        val today = now.toLocalDate()
         val activeDays = completions
             .map { resolveGrowthDate(it, zoneId) }
             .filter { !it.isAfter(today) }
@@ -149,10 +149,16 @@ object TreeGrowthCalculator {
             try {
                 return LocalDate.parse(datePart)
             } catch (_: DateTimeParseException) {
-                // Fall back to completion timestamp below.
+                // Fall back to timestamp resolution below.
             }
         }
-        return Instant.ofEpochMilli(completion.completedAtEpochMs)
+        // For weekly/monthly completions logged retroactively after the period closed,
+        // attribute the growth day to that past period rather than today.
+        val isRetroactive = completion.periodEndEpochMs > completion.periodStartEpochMs &&
+            (completion.completedAtEpochMs >= completion.periodEndEpochMs ||
+                completion.completedAtEpochMs < completion.periodStartEpochMs)
+        val epochMs = if (isRetroactive) completion.periodStartEpochMs else completion.completedAtEpochMs
+        return Instant.ofEpochMilli(epochMs)
             .atZone(zoneId)
             .toLocalDate()
     }

@@ -21,7 +21,11 @@ object RolloverScheduler {
     private const val ALARM_REQUEST_CODE = 20_001
 
     fun scheduleNext(context: Context, tasks: List<TaskEntity>, now: ZonedDateTime = ZonedDateTime.now()) {
-        val next = ScheduleEngine.nextRolloverTime(tasks, now) ?: return
+        val next = ScheduleEngine.nextRolloverTime(tasks, now)
+        if (next == null) {
+            cancelNext(context)
+            return
+        }
         val delayMs = Duration.between(now, next).toMillis().coerceAtLeast(1_000L) + 1_500L
 
         val request = OneTimeWorkRequestBuilder<ScheduleRolloverWorker>()
@@ -48,6 +52,20 @@ object RolloverScheduler {
             next.toInstant().toEpochMilli() + 2_000L,
             pendingIntent,
         )
+    }
+
+    fun cancelNext(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NEXT_ROLLOVER)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, RolloverAlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 
     fun ensurePeriodicSafetyNet(context: Context) {

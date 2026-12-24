@@ -199,44 +199,39 @@ private fun GoalsWidgetContent(
 @Composable
 private fun WidgetHeader(score: ScoreSummary, compact: Boolean) {
     Row(
-        modifier = GlanceModifier.fillMaxWidth(),
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .clickable(actionStartActivity<MainActivity>()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        Text(
+            text = "Goals",
+            style = TextStyle(
+                color = WidgetColors.textPrimary,
+                fontSize = if (compact) 15.sp else 17.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+        Spacer(modifier = GlanceModifier.width(8.dp))
+        val badgeLabel = when {
+            score.scheduled == 0 -> "No tasks"
+            score.percentage == 100 -> "Done · 100%"
+            else -> "${score.completed}/${score.scheduled} · ${score.percentage ?: 0}%"
+        }
+        Box(
             modifier = GlanceModifier
-                .fillMaxWidth()
-                .clickable(actionStartActivity<MainActivity>()),
-            verticalAlignment = Alignment.CenterVertically,
+                .background(WidgetColors.badgeSurface)
+                .cornerRadius(99.dp)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
             Text(
-                text = "Goals",
+                text = badgeLabel,
                 style = TextStyle(
-                    color = WidgetColors.textPrimary,
-                    fontSize = if (compact) 15.sp else 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    color = WidgetColors.badgeText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                 ),
             )
-            Spacer(modifier = GlanceModifier.width(8.dp))
-            val badgeLabel = when {
-                score.scheduled == 0 -> "No tasks"
-                score.percentage == 100 -> "Done · 100%"
-                else -> "${score.completed}/${score.scheduled} · ${score.percentage ?: 0}%"
-            }
-            Box(
-                modifier = GlanceModifier
-                    .background(WidgetColors.badgeSurface)
-                    .cornerRadius(99.dp)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = badgeLabel,
-                    style = TextStyle(
-                        color = WidgetColors.badgeText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                )
-            }
         }
     }
 }

@@ -1,10 +1,8 @@
 package com.pulsecheck.goals.data
 
 import android.content.Context
-import com.pulsecheck.goals.domain.ActiveTaskItem
 import com.pulsecheck.goals.domain.PeriodWindow
 import com.pulsecheck.goals.domain.ScheduleEngine
-import com.pulsecheck.goals.domain.ScoreCalculator
 import com.pulsecheck.goals.widget.WidgetUpdater
 import com.pulsecheck.goals.worker.RolloverScheduler
 import kotlinx.coroutines.flow.Flow
@@ -25,21 +23,26 @@ class PulseCheckRepository(
 
     suspend fun getAllCompletions(): List<TaskCompletionEntity> = completionDao.getAll()
 
-    suspend fun getTaskById(id: Long): TaskEntity? = taskDao.getById(id)
-
-    suspend fun getActiveWidgetItems(now: ZonedDateTime = ZonedDateTime.now()): List<ActiveTaskItem> {
-        val tasks = taskDao.getActive()
-        val completions = completionDao.getAll()
-        return ScoreCalculator.buildActiveTaskItems(tasks, completions, now)
-    }
-
     suspend fun upsertTask(task: TaskEntity): Long {
-        val savedId = if (task.id == 0L) {
+        val sanitized = task.copy(
+            title = task.title.trim(),
+            notes = task.notes.trim(),
+            resetHour = task.resetHour.coerceIn(0, 23),
+            resetMinute = task.resetMinute.coerceIn(0, 59),
+            weeklyResetDay = task.weeklyResetDay.coerceIn(1, 7),
+            monthlyResetDay = task.monthlyResetDay.coerceIn(1, 28),
+        )
+        val savedId = if (sanitized.id == 0L) {
             val nextOrder = taskDao.nextSortOrder()
-            taskDao.insert(task.copy(sortOrder = nextOrder, createdAtEpochMs = System.currentTimeMillis()))
+            taskDao.insert(
+                sanitized.copy(
+                    sortOrder = nextOrder,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
         } else {
-            taskDao.update(task)
-            task.id
+            taskDao.update(sanitized)
+            sanitized.id
         }
         syncWidgetAndSchedule()
         return savedId

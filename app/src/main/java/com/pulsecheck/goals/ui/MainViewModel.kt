@@ -9,6 +9,7 @@ import com.pulsecheck.goals.data.TaskEntity
 import com.pulsecheck.goals.domain.ActiveTaskItem
 import com.pulsecheck.goals.domain.PeriodAnalytics
 import com.pulsecheck.goals.domain.PeriodWindow
+import com.pulsecheck.goals.domain.ScheduleEngine
 import com.pulsecheck.goals.domain.ScoreCalculator
 import com.pulsecheck.goals.domain.ScoreRange
 import com.pulsecheck.goals.domain.ScoreSummary
@@ -58,9 +59,9 @@ private data class ScoresControl(
 
 class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() {
 
-    private val dayLabelFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-    private val shortRangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-    private val monthYearFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    private val dayLabelFmt = DateTimeFormatter.ofPattern("EEE, MMM d")
+    private val shortRangeFmt = DateTimeFormatter.ofPattern("MMM d")
+    private val monthYearFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 
     private val scoresControl = MutableStateFlow(ScoresControl())
     private val tasksTick = MutableStateFlow(0)
@@ -90,10 +91,18 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
     )
 
     val growthUiState: StateFlow<TreeGrowthState> = combine(
+        repository.observeTasks(),
         repository.observeCompletions(),
         tasksTick,
-    ) { completions, _ ->
-        TreeGrowthCalculator.calculate(completions)
+    ) { tasks, completions, _ ->
+        val now = ZonedDateTime.now()
+        val effectiveToday = ScheduleEngine.effectiveToday(tasks, now)
+        TreeGrowthCalculator.calculate(
+            completions = completions,
+            now = now,
+            zoneId = now.zone,
+            today = effectiveToday,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -158,14 +167,14 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
         val activeIds = activeItems.map { it.task.id }.toSet()
         val paused = tasks.filter { it.isPaused }
         val inactiveToday = tasks.filter { !it.isPaused && it.id !in activeIds }
-        val yesterday = now.toLocalDate().minusDays(1)
-        val yesterdayMissed = ScoreCalculator.computeDailyAnalytics(
+        val yesterday = ScheduleEngine.effectiveToday(tasks, now).minusDays(1)
+        val yesterdayMissed = ScoreCalculator.computeDaySummary(
             tasks = tasks,
             completions = completions,
             date = yesterday,
             zoneId = now.zone,
             now = now,
-        ).summary.missed
+        ).missed
 
         return TasksUiState(
             activeItems = activeItems,
@@ -183,22 +192,33 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
     ): ScoresUiState {
         val now = ZonedDateTime.now()
         val zone = now.zone
-        val today = now.toLocalDate()
+        val today = ScheduleEngine.effectiveToday(tasks, now)
+        val locale = Locale.getDefault()
+        val dayFmt = dayLabelFmt.withLocale(locale)
+        val rangeFmt = shortRangeFmt.withLocale(locale)
+        val monthFmt = monthYearFmt.withLocale(locale)
 
         return when (control.range) {
             ScoreRange.DAILY -> {
                 val targetDate = today.plusDays(control.offset.toLong())
                 val label = when (control.offset) {
-                    0 -> "Today · ${targetDate.format(shortRangeFmt)}"
-                    -1 -> "Yesterday · ${targetDate.format(shortRangeFmt)}"
-                    else -> targetDate.format(dayLabelFmt)
+                    0 -> "Today · ${targetDate.format(rangeFmt)}"
+                    -1 -> "Yesterday · ${targetDate.format(rangeFmt)}"
+                    else -> targetDate.format(dayFmt)
                 }
                 ScoresUiState(
                     selectedRange = ScoreRange.DAILY,
                     periodOffset = control.offset,
                     periodLabel = label,
                     canGoForward = control.offset < 0,
-                    analytics = ScoreCalculator.computeDailyAnalytics(tasks, completions, targetDate, zone, now),
+                    analytics = ScoreCalculator.computeDailyAnalytics(
+                        tasks = tasks,
+                        completions = completions,
+                        date = targetDate,
+                        zoneId = zone,
+                        now = now,
+                        today = today,
+                    ),
                 )
             }
 
@@ -207,16 +227,23 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
                 val targetMonday = currentMonday.plusWeeks(control.offset.toLong())
                 val targetSunday = targetMonday.plusDays(6)
                 val label = when (control.offset) {
-                    0 -> "This week · ${targetMonday.format(shortRangeFmt)} – ${targetSunday.format(shortRangeFmt)}"
-                    -1 -> "Last week · ${targetMonday.format(shortRangeFmt)} – ${targetSunday.format(shortRangeFmt)}"
-                    else -> "${targetMonday.format(shortRangeFmt)} – ${targetSunday.format(shortRangeFmt)}"
+                    0 -> "This week · ${targetMonday.format(rangeFmt)} – ${targetSunday.format(rangeFmt)}"
+                    -1 -> "Last week · ${targetMonday.format(rangeFmt)} – ${targetSunday.format(rangeFmt)}"
+                    else -> "${targetMonday.format(rangeFmt)} – ${targetSunday.format(rangeFmt)}"
                 }
                 ScoresUiState(
                     selectedRange = ScoreRange.WEEKLY,
                     periodOffset = control.offset,
                     periodLabel = label,
                     canGoForward = control.offset < 0,
-                    analytics = ScoreCalculator.computeWeeklyAnalytics(tasks, completions, targetMonday, zone, now),
+                    analytics = ScoreCalculator.computeWeeklyAnalytics(
+                        tasks = tasks,
+                        completions = completions,
+                        weekStart = targetMonday,
+                        zoneId = zone,
+                        now = now,
+                        today = today,
+                    ),
                 )
             }
 
@@ -225,9 +252,16 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
                 ScoresUiState(
                     selectedRange = ScoreRange.MONTHLY,
                     periodOffset = control.offset,
-                    periodLabel = targetYm.atDay(1).format(monthYearFmt),
+                    periodLabel = targetYm.atDay(1).format(monthFmt),
                     canGoForward = control.offset < 0,
-                    analytics = ScoreCalculator.computeMonthlyAnalytics(tasks, completions, targetYm, zone, now),
+                    analytics = ScoreCalculator.computeMonthlyAnalytics(
+                        tasks = tasks,
+                        completions = completions,
+                        yearMonth = targetYm,
+                        zoneId = zone,
+                        now = now,
+                        today = today,
+                    ),
                 )
             }
         }
@@ -236,6 +270,9 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
     class Factory(private val repository: PulseCheckRepository) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            require(modelClass.isAssignableFrom(MainViewModel::class.java)) {
+                "Unknown ViewModel class: ${modelClass.name}"
+            }
             return MainViewModel(repository) as T
         }
     }

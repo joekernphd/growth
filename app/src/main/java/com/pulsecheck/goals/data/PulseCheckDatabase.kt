@@ -1,15 +1,13 @@
 package com.pulsecheck.goals.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [TaskEntity::class, TaskCompletionEntity::class],
@@ -32,7 +30,6 @@ abstract class PulseCheckDatabase : RoomDatabase() {
         }
 
         private fun buildDatabase(context: Context): PulseCheckDatabase {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             return Room.databaseBuilder(
                 context,
                 PulseCheckDatabase::class.java,
@@ -42,11 +39,24 @@ abstract class PulseCheckDatabase : RoomDatabase() {
                     object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
-                            scope.launch {
-                                val database = getInstance(context)
-                                if (database.taskDao().count() == 0) {
-                                    database.taskDao().insertAll(defaultStarterTasks())
+                            // Seed synchronously inside onCreate so the very first query and
+                            // rollover schedule immediately see the starter goals.
+                            defaultStarterTasks().forEach { task ->
+                                val values = ContentValues().apply {
+                                    put("title", task.title)
+                                    put("notes", task.notes)
+                                    put("scheduleType", task.scheduleType.name)
+                                    put("resetHour", task.resetHour)
+                                    put("resetMinute", task.resetMinute)
+                                    put("activeDaysMask", task.activeDaysMask)
+                                    put("weeklyResetDay", task.weeklyResetDay)
+                                    put("monthlyResetDay", task.monthlyResetDay)
+                                    put("colorHex", task.colorHex)
+                                    put("isPaused", if (task.isPaused) 1 else 0)
+                                    put("sortOrder", task.sortOrder)
+                                    put("createdAtEpochMs", task.createdAtEpochMs)
                                 }
+                                db.insert("tasks", SQLiteDatabase.CONFLICT_IGNORE, values)
                             }
                         }
                     },

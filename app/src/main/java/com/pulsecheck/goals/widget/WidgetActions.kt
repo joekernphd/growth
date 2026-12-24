@@ -56,11 +56,11 @@ class ConfirmCompleteAction : ActionCallback {
         val app = context.applicationContext as PulseCheckApplication
         app.repository.markCompletedByKey(taskId, periodKey, notifyWidget = false)
         clearPending(context, glanceId)
-        GoalsWidget().update(context, glanceId)
+        updateTappedAndSiblings(context, glanceId)
     }
 }
 
-/** Tap 2 (Undo): confirm un-completing with a single DB write + single widget refresh. */
+/** Tap 2 (Undo): confirm un-completing with a single DB write + widget refresh. */
 class ConfirmUncompleteAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -73,7 +73,7 @@ class ConfirmUncompleteAction : ActionCallback {
         val app = context.applicationContext as PulseCheckApplication
         app.repository.markIncomplete(taskId, periodKey, notifyWidget = false)
         clearPending(context, glanceId)
-        GoalsWidget().update(context, glanceId)
+        updateTappedAndSiblings(context, glanceId)
     }
 }
 
@@ -86,6 +86,17 @@ class CancelConfirmAction : ActionCallback {
     ) {
         clearPending(context, glanceId)
         GoalsWidget().update(context, glanceId)
+    }
+}
+
+private suspend fun updateTappedAndSiblings(context: Context, primaryGlanceId: GlanceId) {
+    val widget = GoalsWidget()
+    widget.update(context, primaryGlanceId)
+    val allIds = GlanceAppWidgetManager(context).getGlanceIds(GoalsWidget::class.java)
+    allIds.forEach { id ->
+        if (id != primaryGlanceId) {
+            widget.update(context, id)
+        }
     }
 }
 

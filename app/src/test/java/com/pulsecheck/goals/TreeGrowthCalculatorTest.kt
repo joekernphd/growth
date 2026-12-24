@@ -89,4 +89,35 @@ class TreeGrowthCalculatorTest {
         assertEquals(1f, state.stageProgress, 0.0001f)
         assertEquals(1f, state.overallProgress, 0.0001f)
     }
+
+    @Test
+    fun retroactiveWeeklyCompletionAttributesToPastPeriodNotToday() {
+        val pastWeekStart = LocalDate.of(2026, 12, 7).atTime(4, 0).atZone(zone).toInstant().toEpochMilli()
+        val pastWeekEnd = LocalDate.of(2026, 12, 14).atTime(4, 0).atZone(zone).toInstant().toEpochMilli()
+        val retroactive = TaskCompletionEntity(
+            taskId = 1L,
+            periodKey = "W:2026-12-07",
+            periodStartEpochMs = pastWeekStart,
+            periodEndEpochMs = pastWeekEnd,
+            completedAtEpochMs = now.toInstant().toEpochMilli(),
+        )
+        val state = TreeGrowthCalculator.calculate(listOf(retroactive), now, zone)
+        assertEquals(1, state.growthDays)
+        assertFalse(state.grewToday)
+    }
+
+    @Test
+    fun lateNightCompletionWithEffectiveTodayMarksGrewToday() {
+        val twoAm = ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(2, 0), zone)
+        val effectiveToday = LocalDate.of(2026, 12, 23)
+        val state = TreeGrowthCalculator.calculate(
+            completions = listOf(dailyCompletion(1L, effectiveToday)),
+            now = twoAm,
+            zoneId = zone,
+            today = effectiveToday,
+        )
+        assertEquals(1, state.growthDays)
+        assertTrue(state.grewToday)
+        assertEquals(1, state.currentStreak)
+    }
 }

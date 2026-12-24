@@ -3,4 +3,5 @@
     <string name="app_name">growth</string>
     <string name="widget_name">growth Goals</string>
     <string name="widget_description">Track daily, weekly, and monthly goals with quick two-tap confirmation and live completion scores.</string>
+    <string name="widget_loading">Loading goals…</string>
 </resources>

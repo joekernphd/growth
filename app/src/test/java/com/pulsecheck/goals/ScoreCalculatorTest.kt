@@ -131,4 +131,31 @@ class ScoreCalculatorTest {
         assertEquals(75, monthly.summary.percentage)
         assertEquals(1, monthly.missedEntries.size)
     }
+
+    @Test
+    fun computeDaySummaryMatchesDailyAnalyticsAndRespectsEffectiveToday() {
+        val task = dailyTask(1L, LocalDate.of(2026, 12, 20))
+        // 2:00 AM on Dec 24 -> effective today is Dec 23 (open), Dec 22 is closed/missed
+        val twoAm = ZonedDateTime.of(LocalDate.of(2026, 12, 24), LocalTime.of(2, 0), zone)
+        val dec22Summary = ScoreCalculator.computeDaySummary(
+            tasks = listOf(task),
+            completions = emptyList(),
+            date = LocalDate.of(2026, 12, 22),
+            zoneId = zone,
+            now = twoAm,
+        )
+        assertEquals(1, dec22Summary.scheduled)
+        assertEquals(1, dec22Summary.missed)
+
+        val dec23Analytics = ScoreCalculator.computeDailyAnalytics(
+            tasks = listOf(task),
+            completions = emptyList(),
+            date = LocalDate.of(2026, 12, 23),
+            zoneId = zone,
+            now = twoAm,
+        )
+        assertEquals(1, dec23Analytics.summary.scheduled)
+        assertEquals(1, dec23Analytics.summary.inProgress)
+        assertEquals(true, dec23Analytics.trendPoints.last().isCurrent)
+    }
 }

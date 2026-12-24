@@ -15,9 +15,9 @@ import kotlin.math.roundToInt
 
 object ScoreCalculator {
 
-    private val shortDayFmt = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
-    private val monthShortFmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
-    private val weekLabelFmt = DateTimeFormatter.ofPattern("M/d", Locale.getDefault())
+    private val shortDayFmt = DateTimeFormatter.ofPattern("EEE")
+    private val monthShortFmt = DateTimeFormatter.ofPattern("MMM")
+    private val weekLabelFmt = DateTimeFormatter.ofPattern("M/d")
 
     /**
      * Builds the list of currently active widget/app tasks for [now], ordered with
@@ -66,12 +66,24 @@ object ScoreCalculator {
         )
     }
 
+    fun computeDaySummary(
+        tasks: List<TaskEntity>,
+        completions: List<TaskCompletionEntity>,
+        date: LocalDate,
+        zoneId: ZoneId,
+        now: ZonedDateTime,
+    ): ScoreSummary {
+        val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
+        return computeRangeSummary(tasks, completionIndex, date, date, zoneId, now)
+    }
+
     fun computeDailyAnalytics(
         tasks: List<TaskEntity>,
         completions: List<TaskCompletionEntity>,
         date: LocalDate,
         zoneId: ZoneId,
         now: ZonedDateTime,
+        today: LocalDate = ScheduleEngine.effectiveToday(tasks, now),
     ): PeriodAnalytics {
         val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
         val summaryAndBreakdowns = computeRange(
@@ -79,16 +91,15 @@ object ScoreCalculator {
             completionIndex = completionIndex,
             fromInclusive = date,
             toInclusive = date,
-            includeOnlyDailyLikeOrDue = true,
             zoneId = zoneId,
             now = now,
         )
-        val today = now.toLocalDate()
+        val locale = Locale.getDefault()
         val trend = (6 downTo 0).map { daysAgo ->
             val d = date.minusDays(daysAgo.toLong())
             val s = computeRangeSummary(tasks, completionIndex, d, d, zoneId, now)
             PeriodScorePoint(
-                label = d.format(shortDayFmt),
+                label = d.format(shortDayFmt.withLocale(locale)),
                 completed = s.completed,
                 scheduled = s.scheduled,
                 percentage = s.percentage ?: 0,
@@ -104,18 +115,19 @@ object ScoreCalculator {
         weekStart: LocalDate,
         zoneId: ZoneId,
         now: ZonedDateTime,
+        today: LocalDate = ScheduleEngine.effectiveToday(tasks, now),
     ): PeriodAnalytics {
         val monday = weekStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val sunday = monday.plusDays(6)
         val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
-        val currentMonday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val currentMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val locale = Locale.getDefault()
 
         val result = computeRange(
             tasks = tasks,
             completionIndex = completionIndex,
             fromInclusive = monday,
             toInclusive = sunday,
-            includeOnlyDailyLikeOrDue = false,
             zoneId = zoneId,
             now = now,
         )
@@ -124,7 +136,7 @@ object ScoreCalculator {
             val we = ws.plusDays(6)
             val s = computeRangeSummary(tasks, completionIndex, ws, we, zoneId, now)
             PeriodScorePoint(
-                label = ws.format(weekLabelFmt),
+                label = ws.format(weekLabelFmt.withLocale(locale)),
                 completed = s.completed,
                 scheduled = s.scheduled,
                 percentage = s.percentage ?: 0,
@@ -140,18 +152,19 @@ object ScoreCalculator {
         yearMonth: YearMonth,
         zoneId: ZoneId,
         now: ZonedDateTime,
+        today: LocalDate = ScheduleEngine.effectiveToday(tasks, now),
     ): PeriodAnalytics {
         val from = yearMonth.atDay(1)
         val to = yearMonth.atEndOfMonth()
         val completionIndex = completions.map { it.taskId to it.periodKey }.toSet()
-        val currentYm = YearMonth.from(now.toLocalDate())
+        val currentYm = YearMonth.from(today)
+        val locale = Locale.getDefault()
 
         val result = computeRange(
             tasks = tasks,
             completionIndex = completionIndex,
             fromInclusive = from,
             toInclusive = to,
-            includeOnlyDailyLikeOrDue = false,
             zoneId = zoneId,
             now = now,
         )
@@ -159,7 +172,7 @@ object ScoreCalculator {
             val ym = yearMonth.minusMonths(monthsAgo.toLong())
             val s = computeRangeSummary(tasks, completionIndex, ym.atDay(1), ym.atEndOfMonth(), zoneId, now)
             PeriodScorePoint(
-                label = ym.atDay(1).format(monthShortFmt),
+                label = ym.atDay(1).format(monthShortFmt.withLocale(locale)),
                 completed = s.completed,
                 scheduled = s.scheduled,
                 percentage = s.percentage ?: 0,
@@ -264,7 +277,6 @@ object ScoreCalculator {
         completionIndex: Set<Pair<Long, String>>,
         fromInclusive: LocalDate,
         toInclusive: LocalDate,
-        includeOnlyDailyLikeOrDue: Boolean,
         zoneId: ZoneId,
         now: ZonedDateTime,
     ): PeriodAnalytics {
@@ -279,7 +291,6 @@ object ScoreCalculator {
         for (task in tasks) {
             if (task.isPaused) continue
             val windows = ScheduleEngine.periodsInRange(task, fromInclusive, toInclusive, zoneId, now)
-            if (windows.isEmpty() && includeOnlyDailyLikeOrDue) continue
             if (windows.isEmpty()) continue
 
             var completed = 0

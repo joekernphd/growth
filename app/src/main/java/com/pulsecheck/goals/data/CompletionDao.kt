@@ -14,9 +14,6 @@ interface CompletionDao {
     @Query("SELECT * FROM task_completions")
     suspend fun getAll(): List<TaskCompletionEntity>
 
-    @Query("SELECT * FROM task_completions WHERE taskId = :taskId AND periodKey = :periodKey LIMIT 1")
-    suspend fun getForTaskAndPeriod(taskId: Long, periodKey: String): TaskCompletionEntity?
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(completion: TaskCompletionEntity): Long
 

@@ -17,7 +17,10 @@ import java.util.Locale
 object ScheduleEngine {
 
     private val shortDateFormatter: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+        DateTimeFormatter.ofPattern("MMM d")
+
+    private fun formatShortDate(date: LocalDate): String =
+        date.format(shortDateFormatter.withLocale(Locale.getDefault()))
 
     fun resetTimeOf(task: TaskEntity): LocalTime =
         LocalTime.of(task.resetHour.coerceIn(0, 23), task.resetMinute.coerceIn(0, 59))
@@ -38,6 +41,22 @@ object ScheduleEngine {
      */
     fun logicalDateAt(now: ZonedDateTime, resetTime: LocalTime): LocalDate {
         return if (now.toLocalTime().isBefore(resetTime)) {
+            now.toLocalDate().minusDays(1)
+        } else {
+            now.toLocalDate()
+        }
+    }
+
+    /**
+     * Returns the effective "today" across [tasks] at [now].
+     * When all active tasks have reset times later than [now]'s time-of-day (e.g., 2:00 AM with
+     * 4:00 AM resets), nobody's new calendar cycle has begun yet, so the logical date is yesterday.
+     */
+    fun effectiveToday(tasks: List<TaskEntity>, now: ZonedDateTime): LocalDate {
+        val active = tasks.filterNot { it.isPaused }
+        if (active.isEmpty()) return now.toLocalDate()
+        val nowTime = now.toLocalTime()
+        return if (active.all { nowTime.isBefore(resetTimeOf(it)) }) {
             now.toLocalDate().minusDays(1)
         } else {
             now.toLocalDate()
@@ -232,16 +251,16 @@ object ScheduleEngine {
     fun formatWindowLabel(task: TaskEntity, window: PeriodWindow): String {
         return when (task.scheduleType) {
             ScheduleType.DAILY, ScheduleType.SPECIFIC_DAYS ->
-                window.logicalDate.format(shortDateFormatter)
+                formatShortDate(window.logicalDate)
 
             ScheduleType.WEEKLY -> {
                 val endInclusive = window.logicalDate.plusDays(6)
-                "${window.logicalDate.format(shortDateFormatter)} – ${endInclusive.format(shortDateFormatter)}"
+                "${formatShortDate(window.logicalDate)} – ${formatShortDate(endInclusive)}"
             }
 
             ScheduleType.MONTHLY -> {
                 val endInclusive = window.logicalDate.plusMonths(1).minusDays(1)
-                "${window.logicalDate.format(shortDateFormatter)} – ${endInclusive.format(shortDateFormatter)}"
+                "${formatShortDate(window.logicalDate)} – ${formatShortDate(endInclusive)}"
             }
         }
     }

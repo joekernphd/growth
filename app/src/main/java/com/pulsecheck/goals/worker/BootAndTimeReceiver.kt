@@ -4,8 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.pulsecheck.goals.PulseCheckApplication
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class BootAndTimeReceiver : BroadcastReceiver() {
@@ -18,7 +16,7 @@ class BootAndTimeReceiver : BroadcastReceiver() {
             -> {
                 val pendingResult = goAsync()
                 val app = context.applicationContext as PulseCheckApplication
-                CoroutineScope(Dispatchers.IO).launch {
+                app.applicationScope.launch {
                     try {
                         RolloverScheduler.ensurePeriodicSafetyNet(app)
                         app.repository.syncWidgetAndSchedule()

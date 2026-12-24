@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +41,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -84,6 +87,7 @@ fun SwipeToChartContainer(
     val maxDragPx = thresholdPx * 1.28f
 
     var thresholdLocked by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
 
     val dragValue = offsetX.value
     val isSwipingRight = dragValue > 1f
@@ -94,7 +98,8 @@ fun SwipeToChartContainer(
     val isActionableDirection = (isSwipingRight && canTriggerRight) || (isSwipingLeft && canTriggerLeft)
     val currentlyOverThreshold = isActionableDirection && abs(dragValue) >= thresholdPx
 
-    LaunchedEffect(currentlyOverThreshold) {
+    LaunchedEffect(currentlyOverThreshold, isDragging) {
+        if (!isDragging) return@LaunchedEffect
         if (currentlyOverThreshold && !thresholdLocked) {
             thresholdLocked = true
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -174,7 +179,22 @@ fun SwipeToChartContainer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .onSizeChanged { widthPx = it.width.toFloat() },
+            .onSizeChanged { widthPx = it.width.toFloat() }
+            .semantics {
+                customActions = listOf(
+                    if (isCompleted) {
+                        CustomAccessibilityAction("Mark incomplete") {
+                            onSwipeUncomplete()
+                            true
+                        }
+                    } else {
+                        CustomAccessibilityAction("Mark complete") {
+                            onSwipeComplete()
+                            true
+                        }
+                    },
+                )
+            },
     ) {
         if (abs(dragValue) > 1f) {
             Box(
@@ -217,7 +237,7 @@ fun SwipeToChartContainer(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Icon(
-                                imageVector = Icons.Outlined.Undo,
+                                imageVector = Icons.AutoMirrored.Outlined.Undo,
                                 contentDescription = null,
                                 tint = fgColor,
                                 modifier = Modifier
@@ -240,7 +260,9 @@ fun SwipeToChartContainer(
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = draggableState,
+                    onDragStarted = { isDragging = true },
                     onDragStopped = {
+                        isDragging = false
                         val shouldComplete = canTriggerRight && offsetX.value >= thresholdPx
                         val shouldUncomplete = canTriggerLeft && offsetX.value <= -thresholdPx
                         scope.launch {

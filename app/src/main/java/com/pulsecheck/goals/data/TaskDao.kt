@@ -28,18 +28,9 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(task: TaskEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(tasks: List<TaskEntity>)
-
     @Update
     suspend fun update(task: TaskEntity)
 
     @Delete
     suspend fun delete(task: TaskEntity)
-
-    @Query("DELETE FROM tasks WHERE id = :id")
-    suspend fun deleteById(id: Long)
-
-    @Query("SELECT COUNT(*) FROM tasks")
-    suspend fun count(): Int
 }

@@ -1,5 +1,6 @@
 package com.pulsecheck.goals.ui.tasks
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,11 +51,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pulsecheck.goals.data.ScheduleType
@@ -76,25 +79,39 @@ fun TaskEditorSheet(
     onRequestDelete: (TaskEntity) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
     val isEditing = initialTask != null
+    val taskKey = initialTask?.id ?: 0L
 
-    var title by remember { mutableStateOf(initialTask?.title ?: "") }
-    var notes by remember { mutableStateOf(initialTask?.notes ?: "") }
-    var scheduleType by remember { mutableStateOf(initialTask?.scheduleType ?: ScheduleType.DAILY) }
-    var resetHour by remember { mutableIntStateOf(initialTask?.resetHour ?: TaskEntity.DEFAULT_RESET_HOUR) }
-    var resetMinute by remember { mutableIntStateOf(initialTask?.resetMinute ?: TaskEntity.DEFAULT_RESET_MINUTE) }
-    var activeDaysMask by remember {
+    var title by rememberSaveable(taskKey) { mutableStateOf(initialTask?.title ?: "") }
+    var notes by rememberSaveable(taskKey) { mutableStateOf(initialTask?.notes ?: "") }
+    var scheduleType by rememberSaveable(taskKey) { mutableStateOf(initialTask?.scheduleType ?: ScheduleType.DAILY) }
+    var resetHour by rememberSaveable(taskKey) {
+        mutableIntStateOf((initialTask?.resetHour ?: TaskEntity.DEFAULT_RESET_HOUR).coerceIn(0, 23))
+    }
+    var resetMinute by rememberSaveable(taskKey) {
+        mutableIntStateOf((initialTask?.resetMinute ?: TaskEntity.DEFAULT_RESET_MINUTE).coerceIn(0, 59))
+    }
+    var activeDaysMask by rememberSaveable(taskKey) {
         mutableIntStateOf(initialTask?.activeDaysMask ?: 0b0010101)
     }
-    var weeklyResetDay by remember { mutableIntStateOf(initialTask?.weeklyResetDay ?: 1) }
-    var monthlyResetDay by remember { mutableIntStateOf(initialTask?.monthlyResetDay ?: 1) }
-    var colorHex by remember { mutableLongStateOf(initialTask?.colorHex ?: TaskEntity.DEFAULT_ACCENT_COLOR) }
+    var weeklyResetDay by rememberSaveable(taskKey) {
+        mutableIntStateOf((initialTask?.weeklyResetDay ?: 1).coerceIn(1, 7))
+    }
+    var monthlyResetDay by rememberSaveable(taskKey) {
+        mutableIntStateOf((initialTask?.monthlyResetDay ?: 1).coerceIn(1, 28))
+    }
+    var colorHex by rememberSaveable(taskKey) {
+        mutableLongStateOf(initialTask?.colorHex ?: TaskEntity.DEFAULT_ACCENT_COLOR)
+    }
 
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable(taskKey) { mutableStateOf(false) }
 
-    val formattedTime = remember(resetHour, resetMinute) {
-        LocalTime.of(resetHour, resetMinute)
-            .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+    val formattedTime = remember(resetHour, resetMinute, is24Hour) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        LocalTime.of(resetHour.coerceIn(0, 23), resetMinute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
     }
     val canSave = title.isNotBlank() &&
         (scheduleType != ScheduleType.SPECIFIC_DAYS || activeDaysMask != 0)
@@ -414,6 +431,7 @@ fun TaskEditorSheet(
         val timePickerState = rememberTimePickerState(
             initialHour = resetHour,
             initialMinute = resetMinute,
+            is24Hour = is24Hour,
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
