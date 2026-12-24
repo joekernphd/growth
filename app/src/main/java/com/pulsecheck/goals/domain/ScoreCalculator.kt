@@ -314,6 +314,9 @@ object ScoreCalculator {
             val currentWindow = ScheduleEngine.currentPeriodFor(task, now)
             val isCompletedNow = currentWindow != null && (task.id to currentWindow.key) in completionIndex
 
+            val singleWindow = windows.singleOrNull()
+            val isCompletedInSingle = singleWindow != null && (task.id to singleWindow.key) in completionIndex
+
             breakdowns.add(
                 TaskScoreBreakdown(
                     task = task,
@@ -325,6 +328,8 @@ object ScoreCalculator {
                     currentStreak = currentStreak,
                     bestStreak = bestStreak,
                     isCompletedNow = isCompletedNow,
+                    periodWindow = singleWindow,
+                    isCompletedInPeriod = isCompletedInSingle,
                 ),
             )
         }

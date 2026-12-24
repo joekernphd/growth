@@ -58,20 +58,47 @@ private object WidgetColors {
     val background = ColorProvider(day = Color(0xFFF7FAF9), night = Color(0xFF111918))
     val rowSurface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF192422))
     val rowCompleted = ColorProvider(day = Color(0xFFEDF3F1), night = Color(0xFF151F1D))
-    val confirmSurface = ColorProvider(day = Color(0xFFD7F3E8), night = Color(0xFF123B34))
-    val undoSurface = ColorProvider(day = Color(0xFFFEF3C7), night = Color(0xFF452E0A))
-    val undoAccent = ColorProvider(day = Color(0xFFB45309), night = Color(0xFFFBBF24))
-    val onUndoAccent = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF2B1A02))
-    val primary = ColorProvider(day = Color(0xFF0F766E), night = Color(0xFF2DD4BF))
-    val onPrimary = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF062622))
     val badgeSurface = ColorProvider(day = Color(0xFFDFF4EE), night = Color(0xFF133A34))
     val badgeText = ColorProvider(day = Color(0xFF0D5C55), night = Color(0xFF99F6E4))
     val textPrimary = ColorProvider(day = Color(0xFF11201E), night = Color(0xFFECF4F2))
     val textMuted = ColorProvider(day = Color(0xFF526663), night = Color(0xFF9CB3AF))
-    val actionSurface = ColorProvider(day = Color(0xFFE7EFED), night = Color(0xFF22312E))
-    val dangerSurface = ColorProvider(day = Color(0xFFFEE4E2), night = Color(0xFF4A1D1B))
-    val dangerIcon = ColorProvider(day = Color(0xFFB42318), night = Color(0xFFF97066))
-    val streakText = ColorProvider(day = Color(0xFFC2410C), night = Color(0xFFFB923C))
+    val onAccent = SolidColorProvider(Color.White)
+
+    fun accentSoftSurface(accentHex: Long): SolidColorProvider {
+        val base = Color(accentHex)
+        return ColorProvider(
+            day = Color(
+                red = base.red * 0.15f + 0.85f,
+                green = base.green * 0.15f + 0.85f,
+                blue = base.blue * 0.15f + 0.85f,
+                alpha = 1f,
+            ),
+            night = Color(
+                red = base.red * 0.28f + 0.08f,
+                green = base.green * 0.28f + 0.08f,
+                blue = base.blue * 0.28f + 0.08f,
+                alpha = 1f,
+            ),
+        )
+    }
+
+    fun accentText(accentHex: Long): SolidColorProvider {
+        val base = Color(accentHex)
+        return ColorProvider(
+            day = Color(
+                red = base.red * 0.72f,
+                green = base.green * 0.72f,
+                blue = base.blue * 0.72f,
+                alpha = 1f,
+            ),
+            night = Color(
+                red = base.red * 0.50f + 0.50f,
+                green = base.green * 0.50f + 0.50f,
+                blue = base.blue * 0.50f + 0.50f,
+                alpha = 1f,
+            ),
+        )
+    }
 }
 
 class GoalsWidget : GlanceAppWidget() {
@@ -266,7 +293,7 @@ private fun ActiveTaskRow(item: ActiveTaskItem, compact: Boolean) {
                             text = "  ·  ${item.currentStreak} streak",
                             maxLines = 1,
                             style = TextStyle(
-                                color = WidgetColors.streakText,
+                                color = WidgetColors.accentText(item.task.colorHex),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
@@ -288,6 +315,9 @@ private fun ActiveTaskRow(item: ActiveTaskItem, compact: Boolean) {
 
 @Composable
 private fun ConfirmTaskRow(item: ActiveTaskItem) {
+    val accent = SolidColorProvider(Color(item.task.colorHex))
+    val softSurface = WidgetColors.accentSoftSurface(item.task.colorHex)
+    val labelColor = WidgetColors.accentText(item.task.colorHex)
     val params = actionParametersOf(
         WidgetActionParams.TaskId to item.task.id,
         WidgetActionParams.PeriodKey to item.period.key,
@@ -296,7 +326,7 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .background(WidgetColors.confirmSurface)
+            .background(softSurface)
             .cornerRadius(14.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -310,7 +340,7 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
                 text = "Mark done?",
                 maxLines = 1,
                 style = TextStyle(
-                    color = WidgetColors.badgeText,
+                    color = labelColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -330,7 +360,7 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
         Box(
             modifier = GlanceModifier
                 .size(36.dp)
-                .background(WidgetColors.primary)
+                .background(accent)
                 .cornerRadius(18.dp)
                 .clickable(actionRunCallback<ConfirmCompleteAction>(params)),
             contentAlignment = Alignment.Center,
@@ -339,7 +369,7 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
                 provider = ImageProvider(R.drawable.ic_check),
                 contentDescription = "Confirm completed",
                 modifier = GlanceModifier.size(20.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
+                colorFilter = ColorFilter.tint(WidgetColors.onAccent),
             )
         }
     }
@@ -347,6 +377,9 @@ private fun ConfirmTaskRow(item: ActiveTaskItem) {
 
 @Composable
 private fun ConfirmUndoRow(item: ActiveTaskItem) {
+    val accent = SolidColorProvider(Color(item.task.colorHex))
+    val softSurface = WidgetColors.accentSoftSurface(item.task.colorHex)
+    val labelColor = WidgetColors.accentText(item.task.colorHex)
     val params = actionParametersOf(
         WidgetActionParams.TaskId to item.task.id,
         WidgetActionParams.PeriodKey to item.period.key,
@@ -355,7 +388,7 @@ private fun ConfirmUndoRow(item: ActiveTaskItem) {
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .background(WidgetColors.undoSurface)
+            .background(softSurface)
             .cornerRadius(14.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +402,7 @@ private fun ConfirmUndoRow(item: ActiveTaskItem) {
                 text = "Undo completion?",
                 maxLines = 1,
                 style = TextStyle(
-                    color = WidgetColors.undoAccent,
+                    color = labelColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -389,7 +422,7 @@ private fun ConfirmUndoRow(item: ActiveTaskItem) {
         Box(
             modifier = GlanceModifier
                 .size(36.dp)
-                .background(WidgetColors.undoAccent)
+                .background(accent)
                 .cornerRadius(18.dp)
                 .clickable(actionRunCallback<ConfirmUncompleteAction>(params)),
             contentAlignment = Alignment.Center,
@@ -398,7 +431,7 @@ private fun ConfirmUndoRow(item: ActiveTaskItem) {
                 provider = ImageProvider(R.drawable.ic_undo),
                 contentDescription = "Confirm undo",
                 modifier = GlanceModifier.size(19.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.onUndoAccent),
+                colorFilter = ColorFilter.tint(WidgetColors.onAccent),
             )
         }
     }
@@ -406,6 +439,8 @@ private fun ConfirmUndoRow(item: ActiveTaskItem) {
 
 @Composable
 private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
+    val accent = SolidColorProvider(Color(item.task.colorHex))
+    val streakColor = WidgetColors.accentText(item.task.colorHex)
     val params = actionParametersOf(
         WidgetActionParams.TaskId to item.task.id,
         WidgetActionParams.PeriodKey to item.period.key,
@@ -425,7 +460,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
             modifier = GlanceModifier
                 .width(4.dp)
                 .height(if (compact) 22.dp else 24.dp)
-                .background(WidgetColors.primary)
+                .background(accent)
                 .cornerRadius(2.dp),
         ) {}
         Spacer(modifier = GlanceModifier.width(10.dp))
@@ -445,7 +480,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
                     text = "${item.currentStreak} streak",
                     maxLines = 1,
                     style = TextStyle(
-                        color = WidgetColors.badgeText,
+                        color = streakColor,
                         fontSize = 11.sp,
                     ),
                 )
@@ -456,7 +491,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
         Box(
             modifier = GlanceModifier
                 .size(22.dp)
-                .background(WidgetColors.primary)
+                .background(accent)
                 .cornerRadius(11.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -464,7 +499,7 @@ private fun CompletedTaskRow(item: ActiveTaskItem, compact: Boolean) {
                 provider = ImageProvider(R.drawable.ic_check),
                 contentDescription = "Completed, tap to undo",
                 modifier = GlanceModifier.size(14.dp),
-                colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
+                colorFilter = ColorFilter.tint(WidgetColors.onAccent),
             )
         }
     }

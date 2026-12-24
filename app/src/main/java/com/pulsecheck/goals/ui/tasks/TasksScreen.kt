@@ -23,19 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,15 +45,16 @@ import com.pulsecheck.goals.domain.ActiveTaskItem
 import com.pulsecheck.goals.domain.ScheduleEngine
 import com.pulsecheck.goals.ui.TasksUiState
 import com.pulsecheck.goals.ui.components.ScoreRing
+import com.pulsecheck.goals.ui.components.SwipeToChartContainer
 import com.pulsecheck.goals.widget.GoalsWidgetReceiver
 
 @Composable
 fun TasksScreen(
     uiState: TasksUiState,
     onToggleActiveTask: (ActiveTaskItem) -> Unit,
+    onSwipeComplete: (ActiveTaskItem) -> Unit,
+    onSwipeUncomplete: (ActiveTaskItem) -> Unit,
     onEditTask: (TaskEntity) -> Unit,
-    onSwipePause: (TaskEntity) -> Unit,
-    onSwipeRequestDelete: (TaskEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -122,9 +117,11 @@ fun TasksScreen(
                 SectionLabel("Due now (${uiState.activeItems.size})")
             }
             items(uiState.activeItems, key = { "active_${it.task.id}" }) { item ->
-                SwipeableTaskContainer(
-                    isPaused = false,
-                    onSwiped = { onSwipePause(item.task) },
+                SwipeToChartContainer(
+                    accentColor = Color(item.task.colorHex),
+                    isCompleted = item.isCompleted,
+                    onSwipeComplete = { onSwipeComplete(item) },
+                    onSwipeUncomplete = { onSwipeUncomplete(item) },
                 ) {
                     ActiveTaskCard(
                         item = item,
@@ -140,105 +137,29 @@ fun TasksScreen(
                 SectionLabel("Not scheduled today (${uiState.inactiveToday.size})")
             }
             items(uiState.inactiveToday, key = { "inactive_${it.id}" }) { task ->
-                SwipeableTaskContainer(
-                    isPaused = false,
-                    onSwiped = { onSwipePause(task) },
-                ) {
-                    SimpleTaskCard(
-                        task = task,
-                        subtitle = ScheduleEngine.formatScheduleSummary(task),
-                        badgeText = "Off day",
-                        onEdit = { onEditTask(task) },
-                    )
-                }
+                SimpleTaskCard(
+                    task = task,
+                    subtitle = ScheduleEngine.formatScheduleSummary(task),
+                    badgeText = "Off day",
+                    onEdit = { onEditTask(task) },
+                )
             }
         }
 
         if (uiState.pausedTasks.isNotEmpty()) {
             item(key = "header_paused") {
-                SectionLabel("Paused (${uiState.pausedTasks.size}) · swipe to delete")
+                SectionLabel("Paused (${uiState.pausedTasks.size})")
             }
             items(uiState.pausedTasks, key = { "paused_${it.id}" }) { task ->
-                SwipeableTaskContainer(
-                    isPaused = true,
-                    onSwiped = { onSwipeRequestDelete(task) },
-                ) {
-                    SimpleTaskCard(
-                        task = task,
-                        subtitle = ScheduleEngine.formatScheduleSummary(task),
-                        badgeText = "Paused",
-                        onEdit = { onEditTask(task) },
-                    )
-                }
+                SimpleTaskCard(
+                    task = task,
+                    subtitle = ScheduleEngine.formatScheduleSummary(task),
+                    badgeText = "Paused",
+                    onEdit = { onEditTask(task) },
+                )
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableTaskContainer(
-    isPaused: Boolean,
-    onSwiped: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
-                onSwiped()
-            }
-            // Always snap back: Pause moves the item to the Paused section automatically,
-            // and Delete always requires explicit dialog confirmation before removal.
-            false
-        },
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
-        backgroundContent = {
-            val direction = dismissState.dismissDirection
-            if (direction == SwipeToDismissBoxValue.Settled) {
-                Box(modifier = Modifier.fillMaxSize())
-            } else {
-                val isStart = direction == SwipeToDismissBoxValue.StartToEnd
-                val bgColor = if (isPaused) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                }
-                val fgColor = if (isPaused) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                }
-                val icon = if (isPaused) Icons.Outlined.DeleteOutline else Icons.Outlined.PauseCircle
-                val label = if (isPaused) "Delete" else "Pause"
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bgColor)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (isStart) {
-                            Icon(icon, contentDescription = null, tint = fgColor)
-                            Text(label, color = fgColor, fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Text(label, color = fgColor, fontWeight = FontWeight.SemiBold)
-                            Icon(icon, contentDescription = null, tint = fgColor)
-                        }
-                    }
-                }
-            }
-        },
-        content = { content() },
-    )
 }
 
 @Composable
@@ -281,7 +202,7 @@ private fun TodaySummaryCard(
                     text = if (uiState.yesterdayMissedCount > 0) {
                         "${uiState.yesterdayMissedCount} missed yesterday · check Scores"
                     } else {
-                        "Tap a goal to edit · swipe to pause"
+                        "Swipe right to complete · left to undo"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -338,7 +259,7 @@ private fun ActiveTaskCard(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(if (item.isCompleted) MaterialTheme.colorScheme.primary else accent.copy(alpha = 0.14f))
+                    .background(if (item.isCompleted) accent else accent.copy(alpha = 0.14f))
                     .clickable(onClick = onToggle),
                 contentAlignment = Alignment.Center,
             ) {
@@ -346,7 +267,7 @@ private fun ActiveTaskCard(
                     Icon(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = "Completed",
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                 } else {
@@ -401,7 +322,7 @@ private fun ActiveTaskCard(
                             text = "${item.currentStreak} streak",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary,
+                            color = accent,
                         )
                     }
                 }
@@ -436,7 +357,7 @@ private fun SimpleTaskCard(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Color(task.colorHex).copy(alpha = if (task.isPaused) 0.4f else 0.85f)),
+                    .background(Color(task.colorHex).copy(alpha = if (task.isPaused) 0.45f else 0.9f)),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -450,7 +371,7 @@ private fun SimpleTaskCard(
                 Text(
                     text = "$badgeText · $subtitle",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

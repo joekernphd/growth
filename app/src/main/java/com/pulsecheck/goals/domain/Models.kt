@@ -48,6 +48,9 @@ data class TaskScoreBreakdown(
     val currentStreak: Int,
     val bestStreak: Int,
     val isCompletedNow: Boolean,
+    /** Populated when the breakdown represents a single period (e.g., Daily view). */
+    val periodWindow: PeriodWindow? = null,
+    val isCompletedInPeriod: Boolean = false,
 )
 
 data class PeriodScorePoint(

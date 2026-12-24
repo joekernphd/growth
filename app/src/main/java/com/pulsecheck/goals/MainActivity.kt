@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsecheck.goals.data.TaskEntity
+import com.pulsecheck.goals.domain.PeriodWindow
 import com.pulsecheck.goals.ui.MainViewModel
 import com.pulsecheck.goals.ui.scores.ScoresScreen
 import com.pulsecheck.goals.ui.tasks.TaskEditorSheet
@@ -48,6 +49,13 @@ private enum class AppTab(val label: String) {
     TASKS("Goals"),
     SCORES("Scores"),
 }
+
+private data class RetroactiveChange(
+    val task: TaskEntity,
+    val period: PeriodWindow,
+    val markDone: Boolean,
+    val dayLabel: String,
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -79,6 +87,7 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
     var editorVisible by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var taskPendingDelete by remember { mutableStateOf<TaskEntity?>(null) }
+    var pendingRetroactive by remember { mutableStateOf<RetroactiveChange?>(null) }
 
     val tasksState by viewModel.tasksUiState.collectAsStateWithLifecycle()
     val scoresState by viewModel.scoresUiState.collectAsStateWithLifecycle()
@@ -163,25 +172,35 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                             }
                         }
                     },
-                    onEditTask = { task ->
-                        editingTask = task
-                        editorVisible = true
-                    },
-                    onSwipePause = { task ->
-                        viewModel.setTaskPaused(task, true)
+                    onSwipeComplete = { item ->
+                        viewModel.markCompleted(item.task.id, item.period)
                         scope.launch {
                             val res = snackbarHostState.showSnackbar(
-                                message = "Paused \"${task.title}\"",
+                                message = "Completed \"${item.task.title}\"",
                                 actionLabel = "Undo",
                                 duration = SnackbarDuration.Short,
                             )
                             if (res == SnackbarResult.ActionPerformed) {
-                                viewModel.setTaskPaused(task, false)
+                                viewModel.markIncomplete(item.task.id, item.period.key)
                             }
                         }
                     },
-                    onSwipeRequestDelete = { task ->
-                        taskPendingDelete = task
+                    onSwipeUncomplete = { item ->
+                        viewModel.markIncomplete(item.task.id, item.period.key)
+                        scope.launch {
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Marked \"${item.task.title}\" incomplete",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                viewModel.markCompleted(item.task.id, item.period)
+                            }
+                        }
+                    },
+                    onEditTask = { task ->
+                        editingTask = task
+                        editorVisible = true
                     },
                     modifier = Modifier.padding(innerPadding),
                 )
@@ -192,6 +211,40 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                     uiState = scoresState,
                     onSelectRange = viewModel::selectScoreRange,
                     onShiftPeriod = viewModel::shiftScorePeriod,
+                    onRequestRetroactiveChange = { task, period, markDone ->
+                        if (scoresState.periodOffset < 0) {
+                            pendingRetroactive = RetroactiveChange(
+                                task = task,
+                                period = period,
+                                markDone = markDone,
+                                dayLabel = scoresState.periodLabel,
+                            )
+                        } else if (markDone) {
+                            viewModel.markCompleted(task.id, period)
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Completed \"${task.title}\"",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    viewModel.markIncomplete(task.id, period.key)
+                                }
+                            }
+                        } else {
+                            viewModel.markIncomplete(task.id, period.key)
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Marked \"${task.title}\" incomplete",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    viewModel.markCompleted(task.id, period)
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(innerPadding),
                 )
             }
@@ -250,6 +303,60 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { taskPendingDelete = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    val retro = pendingRetroactive
+    if (retro != null) {
+        val currentStateText = if (retro.markDone) "incomplete / missed" else "completed"
+        val nextStateText = if (retro.markDone) "completed" else "incomplete"
+        AlertDialog(
+            onDismissRequest = { pendingRetroactive = null },
+            title = { Text("Update past day?") },
+            text = {
+                Text(
+                    "Change \"${retro.task.title}\" for ${retro.dayLabel} from $currentStateText to $nextStateText?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRetroactive = null
+                        if (retro.markDone) {
+                            viewModel.markCompleted(retro.task.id, retro.period)
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Marked \"${retro.task.title}\" completed",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    viewModel.markIncomplete(retro.task.id, retro.period.key)
+                                }
+                            }
+                        } else {
+                            viewModel.markIncomplete(retro.task.id, retro.period.key)
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Marked \"${retro.task.title}\" incomplete",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    viewModel.markCompleted(retro.task.id, retro.period)
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (retro.markDone) "Mark done" else "Mark incomplete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRetroactive = null }) {
                     Text("Cancel")
                 }
             },
