@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsecheck.goals.data.TaskEntity
 import com.pulsecheck.goals.domain.PeriodWindow
 import com.pulsecheck.goals.ui.MainViewModel
+import com.pulsecheck.goals.ui.growth.GrowthScreen
 import com.pulsecheck.goals.ui.scores.ScoresScreen
 import com.pulsecheck.goals.ui.tasks.TaskEditorSheet
 import com.pulsecheck.goals.ui.tasks.TasksScreen
@@ -48,6 +50,7 @@ import kotlinx.coroutines.launch
 private enum class AppTab(val label: String) {
     TASKS("Goals"),
     SCORES("Scores"),
+    GROWTH("Growth"),
 }
 
 private data class RetroactiveChange(
@@ -91,6 +94,7 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
 
     val tasksState by viewModel.tasksUiState.collectAsStateWithLifecycle()
     val scoresState by viewModel.scoresUiState.collectAsStateWithLifecycle()
+    val growthState by viewModel.growthUiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -100,7 +104,11 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (selectedTab == AppTab.TASKS) "PulseCheck" else "Scores & History",
+                        text = when (selectedTab) {
+                            AppTab.TASKS -> "growth"
+                            AppTab.SCORES -> "Scores & History"
+                            AppTab.GROWTH -> "Growth"
+                        },
                         fontWeight = FontWeight.Bold,
                     )
                 },
@@ -137,6 +145,12 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                     onClick = { selectedTab = AppTab.SCORES },
                     icon = { Icon(Icons.Outlined.BarChart, contentDescription = null) },
                     label = { Text(AppTab.SCORES.label) },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == AppTab.GROWTH,
+                    onClick = { selectedTab = AppTab.GROWTH },
+                    icon = { Icon(Icons.Outlined.Park, contentDescription = null) },
+                    label = { Text(AppTab.GROWTH.label) },
                 )
             }
         },
@@ -245,6 +259,13 @@ private fun PulseCheckApp(viewModel: MainViewModel) {
                             }
                         }
                     },
+                    modifier = Modifier.padding(innerPadding),
+                )
+            }
+
+            AppTab.GROWTH -> {
+                GrowthScreen(
+                    uiState = growthState,
                     modifier = Modifier.padding(innerPadding),
                 )
             }

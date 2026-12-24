@@ -12,6 +12,8 @@ import com.pulsecheck.goals.domain.PeriodWindow
 import com.pulsecheck.goals.domain.ScoreCalculator
 import com.pulsecheck.goals.domain.ScoreRange
 import com.pulsecheck.goals.domain.ScoreSummary
+import com.pulsecheck.goals.domain.TreeGrowthCalculator
+import com.pulsecheck.goals.domain.TreeGrowthState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +87,17 @@ class MainViewModel(private val repository: PulseCheckRepository) : ViewModel() 
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ScoresUiState(),
+    )
+
+    val growthUiState: StateFlow<TreeGrowthState> = combine(
+        repository.observeCompletions(),
+        tasksTick,
+    ) { completions, _ ->
+        TreeGrowthCalculator.calculate(completions)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = TreeGrowthState(),
     )
 
     fun refreshNow() {

@@ -75,7 +75,7 @@ fun TasksScreen(
                     } else {
                         Toast.makeText(
                             context,
-                            "Long-press your home screen to add the PulseCheck widget.",
+                            "Long-press your home screen to add the growth widget.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }

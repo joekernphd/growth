@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PulseCheck</string>
-    <string name="widget_name">PulseCheck Goals</string>
+    <string name="app_name">growth</string>
+    <string name="widget_name">growth Goals</string>
     <string name="widget_description">Track daily, weekly, and monthly goals with quick two-tap confirmation and live completion scores.</string>
 </resources>
