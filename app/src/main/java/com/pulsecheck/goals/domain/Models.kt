@@ -1,0 +1,72 @@
+package com.pulsecheck.goals.domain
+
+import com.pulsecheck.goals.data.TaskEntity
+import java.time.LocalDate
+import java.time.ZonedDateTime
+
+data class PeriodWindow(
+    val key: String,
+    val start: ZonedDateTime,
+    val end: ZonedDateTime,
+    val logicalDate: LocalDate,
+) {
+    fun isOpenAt(now: ZonedDateTime): Boolean = !now.isBefore(start) && now.isBefore(end)
+    fun hasEndedAt(now: ZonedDateTime): Boolean = !now.isBefore(end)
+}
+
+data class ActiveTaskItem(
+    val task: TaskEntity,
+    val period: PeriodWindow,
+    val isCompleted: Boolean,
+    val currentStreak: Int,
+    val scheduleSummary: String,
+    val resetCountdown: String,
+)
+
+data class ScoreSummary(
+    val completed: Int,
+    val scheduled: Int,
+    val missed: Int,
+    val inProgress: Int,
+    /** Null when nothing was scheduled in the period. */
+    val percentage: Int?,
+)
+
+data class MissedPeriodEntry(
+    val task: TaskEntity,
+    val period: PeriodWindow,
+    val label: String,
+)
+
+data class TaskScoreBreakdown(
+    val task: TaskEntity,
+    val completed: Int,
+    val scheduled: Int,
+    val missed: Int,
+    val inProgress: Int,
+    val percentage: Int?,
+    val currentStreak: Int,
+    val bestStreak: Int,
+    val isCompletedNow: Boolean,
+)
+
+data class PeriodScorePoint(
+    val label: String,
+    val completed: Int,
+    val scheduled: Int,
+    val percentage: Int,
+    val isCurrent: Boolean,
+)
+
+data class PeriodAnalytics(
+    val summary: ScoreSummary,
+    val trendPoints: List<PeriodScorePoint>,
+    val taskBreakdowns: List<TaskScoreBreakdown>,
+    val missedEntries: List<MissedPeriodEntry>,
+)
+
+enum class ScoreRange(val label: String) {
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
+}
